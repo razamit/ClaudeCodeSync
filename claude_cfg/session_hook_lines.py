@@ -30,9 +30,24 @@ def autosave_line(
         return _saved_line(result, wording or wording_for(None))
     if result.outcome is AutoSaveOutcome.NO_PASSPHRASE:
         return _no_passphrase_line()
+    if result.outcome is AutoSaveOutcome.FOLDER_UNAVAILABLE:
+        return folder_unavailable_line(result.reason)
     if result.outcome is AutoSaveOutcome.FAILED:
         return f"{program_name()}: auto-save failed ({result.reason})."
     return None
+
+
+def folder_unavailable_line(reason: str) -> str:
+    """The chosen history folder is missing, so nothing was saved. ``reason``
+    names the folder, such as "the history folder /x is not available"."""
+    if uses_slash_commands():
+        change = f"To choose another folder, type {command_hint('folder use')}."
+    else:
+        change = f"To choose another folder, run: {shell_command_hint('folder use <folder>')}"
+    return (
+        f"{program_name()}: {reason}, so nothing was saved. If it is in a synced folder, "
+        f"check that the sync app is running and signed in. {change}"
+    )
 
 
 def _no_passphrase_line() -> str:

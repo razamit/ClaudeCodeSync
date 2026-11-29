@@ -31,6 +31,7 @@ _ACCEPTED_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/ -]{0,63}$")
 RESTORE_SLASH_COMMAND = "/config-history:restore"
 UNDO_SLASH_COMMAND = "/config-history:undo"
 HISTORY_SLASH_COMMAND = "/config-history:history"
+SETUP_SLASH_COMMAND = "/config-history:setup"
 
 # The slash command for each verb, and whether the verb's arguments may be
 # dropped. The restore skill picks the version itself and the history skill
@@ -46,6 +47,7 @@ _SLASH_COMMANDS = {
     "status": (HISTORY_SLASH_COMMAND, True),
     "save": (HISTORY_SLASH_COMMAND + " save", True),
     "push": (HISTORY_SLASH_COMMAND + " save", True),
+    "folder": (SETUP_SLASH_COMMAND, True),
 }
 
 

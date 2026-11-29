@@ -8,6 +8,7 @@ from claude_cfg import __version__
 from claude_cfg.cli.autosave_commands import autosave_command, config_autosave_command
 from claude_cfg.cli.config_commands import config_app
 from claude_cfg.cli.error_boundary import ErrorReportingGroup
+from claude_cfg.cli.folder_commands import folder_app
 from claude_cfg.cli.init_command import init_command
 from claude_cfg.cli.integrate_commands import integrate_app
 from claude_cfg.cli.restore_commands import diff_command, pull_command, undo_command
@@ -65,5 +66,6 @@ app.command("status")(status_command)
 app.command("autosave")(autosave_command)
 config_app.command("autosave")(config_autosave_command)
 app.add_typer(config_app, name="config")
+app.add_typer(folder_app, name="folder")
 app.add_typer(integrate_app, name="integrate")
 app.add_typer(session_hook_app, name="session-hook")

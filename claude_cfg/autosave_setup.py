@@ -7,6 +7,7 @@ from claude_cfg.autosave_manager import AutoSaveActions, AutoSaveManager, Change
 from claude_cfg.config import autosave_keep_count
 from claude_cfg.exclusive_lock import ExclusiveFileLock
 from claude_cfg.external_members import is_external_member
+from claude_cfg.history_folder import folder_problem
 from claude_cfg.passphrase import passphrase_available_without_prompt
 from claude_cfg.paths import autosave_lock_file, claude_dir
 from claude_cfg.providers import get_provider
@@ -83,5 +84,6 @@ def build_autosave_manager(
             SnapshotRetentionManager(store()).prune_automatic(autosave_keep_count(cfg))
         ),
         previous_snapshot_id=previous_snapshot_id,
+        storage_problem=lambda: folder_problem(cfg),
     )
     return AutoSaveManager(actions, lock or ExclusiveFileLock(autosave_lock_file()))

@@ -5,8 +5,9 @@ import os
 import sys
 from typing import Callable, Mapping, Optional
 
-from claude_cfg.config import encryption_settings, is_encryption_enabled
+from claude_cfg.config import configured_key_file, encryption_settings, is_encryption_enabled
 from claude_cfg.errors import PassphraseMismatchError, PassphraseUnavailableError
+from claude_cfg.history_key_file import read_key
 from claude_cfg.passphrase_verifier import VERIFIER_KEY, verifier_matches
 from claude_cfg.program_name import terminal_command_text, uses_slash_commands
 
@@ -56,16 +57,20 @@ def passphrase_available_without_prompt(
     if not is_encryption_enabled(cfg):
         return True
     source = os.environ if environ is None else environ
-    return bool(source.get(PASSPHRASE_ENV_VAR) or encryption_settings(cfg).get("passphrase"))
+    if source.get(PASSPHRASE_ENV_VAR) or configured_key_file(cfg) is not None:
+        return True
+    return bool(encryption_settings(cfg).get("passphrase"))
 
 
 class PassphraseResolver:
     """Resolve the passphrase in a fixed order.
 
     1. The ``CLAUDE_CFG_PASSPHRASE`` environment variable.
-    2. ``encryption.passphrase`` in the config file.
-    3. An interactive hidden prompt, only when stdin is a terminal.
-    4. Otherwise a :class:`PassphraseUnavailableError` naming the env var.
+    2. The key file named by ``encryption.key_file``. When one is named and
+       cannot be read, that is a :class:`KeyFileError`, never a prompt.
+    3. ``encryption.passphrase`` in the config file.
+    4. An interactive hidden prompt, only when stdin is a terminal.
+    5. Otherwise a :class:`PassphraseUnavailableError` naming the env var.
 
     Empty values count as unset. With ``check_before_push`` set, the
     passphrase is compared with the verifier in the config, whichever source
@@ -103,6 +108,9 @@ class PassphraseResolver:
         from_env = self._environ.get(PASSPHRASE_ENV_VAR, "")
         if from_env:
             return from_env, False
+        key_file = configured_key_file(self._cfg)
+        if key_file is not None:
+            return read_key(key_file), False
         from_config = encryption_settings(self._cfg).get("passphrase") or ""
         if from_config:
             return str(from_config), False

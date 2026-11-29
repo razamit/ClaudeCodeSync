@@ -12,6 +12,13 @@ from claude_cfg.cli.command_context import (
     reported_errors,
 )
 from claude_cfg.cli.file_list_output import print_file_group
+from claude_cfg.cli.other_history_options import (
+    FROM_KEY_FILE_OPTION,
+    FROM_OPTION,
+    other_history_from,
+    print_reading_line,
+    print_restored_from_line,
+)
 from claude_cfg.cli.output import console, print_error
 from claude_cfg.command_wording import wording_for, wording_for_saved_config
 from claude_cfg.cli.restore_output import (
@@ -22,6 +29,7 @@ from claude_cfg.cli.restore_output import (
     print_undo_result,
 )
 from claude_cfg.errors import ConfirmationRequiredError, UndoConflictError
+from claude_cfg.other_history import OtherHistory
 from claude_cfg.providers import get_provider
 from claude_cfg.pull_manager import PreparedPull
 from claude_cfg.restore_selection import RestoreSelection
@@ -67,7 +75,13 @@ def _prepare(
     exact: bool,
     allow_plain: bool,
     selection: Optional[RestoreSelection] = None,
+    other: Optional[OtherHistory] = None,
 ) -> PreparedPull:
+    if other is not None:
+        with console.status("Fetching snapshot..."):
+            return core.prepare_pull_from_other(
+                other, point, cfg, key=key, exact=exact, allow_plain=allow_plain, selection=selection
+            )
     provider = get_provider(cfg)
     with console.status("Fetching snapshot...") as status:
         return core.prepare_pull(
@@ -111,6 +125,8 @@ def pull_command(
     show_all: bool = ALL_OPTION,
     allow_plain: bool = ALLOW_PLAIN_OPTION,
     only: Optional[List[str]] = ONLY_OPTION,
+    from_folder: Optional[str] = FROM_OPTION,
+    key_file: Optional[str] = FROM_KEY_FILE_OPTION,
 ) -> None:
     """Pull a snapshot and restore it to ~/.claude/."""
     _reject_point_and_key(point, key)
@@ -118,8 +134,10 @@ def pull_command(
         selection = RestoreSelection.from_values(only, exact)
     cfg = load_config_or_exit()
     with reported_errors():
-        prepared = _prepare(cfg, point, key, exact, allow_plain, selection)
+        other = other_history_from(cfg, from_folder, key_file)
+        prepared = _prepare(cfg, point, key, exact, allow_plain, selection, other)
         if dry_run:
+            print_reading_line(other)
             print_pull_preview(prepared, show_all, wording_for(cfg))
             return
         RestoreWriter.check_destinations(prepared.plan)  # refuse swaps before asking anything
@@ -127,6 +145,7 @@ def pull_command(
             _confirm_deletions(prepared, yes, show_all)
         result = core.apply_pull(prepared, cfg)
     print_pull_result(result, wording_for(cfg))
+    print_restored_from_line(other)
 
 
 def diff_command(
@@ -134,12 +153,16 @@ def diff_command(
     key: Optional[str] = KEY_OPTION,
     show_all: bool = ALL_OPTION,
     allow_plain: bool = ALLOW_PLAIN_OPTION,
+    from_folder: Optional[str] = FROM_OPTION,
+    key_file: Optional[str] = FROM_KEY_FILE_OPTION,
 ) -> None:
     """Compare ~/.claude/ with a snapshot (the latest by default). Writes nothing."""
     _reject_point_and_key(point, key)
     cfg = load_config_or_exit()
     with reported_errors():
-        prepared = _prepare(cfg, point, key, exact=False, allow_plain=allow_plain)
+        other = other_history_from(cfg, from_folder, key_file)
+        prepared = _prepare(cfg, point, key, exact=False, allow_plain=allow_plain, other=other)
+    print_reading_line(other)
     print_plan(prepared, show_all, list_only_local=True, wording=wording_for(cfg))
 
 

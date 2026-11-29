@@ -113,6 +113,21 @@ def autosave_lock_file() -> Path:
     return config_dir() / "autosave.lock"
 
 
+def computer_id_file() -> Path:
+    """This computer's id, which names its subfolder in a chosen history folder."""
+    return config_dir() / "computer-id"
+
+
+def history_key_file() -> Path:
+    """The random key that encrypts a chosen history folder. Never synced."""
+    return config_dir() / "history-folder.key"
+
+
+def folder_notice_file() -> Path:
+    """The day the "history folder not available" notice was last shown."""
+    return config_dir() / "folder-notice.json"
+
+
 @dataclass
 class Target:
     """The machine a snapshot is being captured from or restored to."""

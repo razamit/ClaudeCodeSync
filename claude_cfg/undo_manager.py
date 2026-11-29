@@ -72,6 +72,8 @@ class UndoResult:
     # A partial pull (--only) never changed the sync state, so undo leaves it.
     partial: bool = False
     restored_at: Optional[str] = None
+    # The pull never changed the sync state (partial, or from another history).
+    sync_state_untouched: bool = False
 
 
 class UndoManager:
@@ -154,6 +156,7 @@ class UndoManager:
             manifest.snapshot_key,
             partial=manifest.partial,
             restored_at=manifest.created_at,
+            sync_state_untouched=manifest.left_sync_state,
         )
 
     def _require_mcp_ready(self) -> None:
@@ -183,8 +186,9 @@ class UndoManager:
         """Put the earlier sync state back only while the state still points
         at the snapshot this pull restored. A later push or pull moved it on,
         and rewinding past that would hide it. A partial pull never changed
-        the state, so there is nothing to put back."""
-        if manifest.partial:
+        the state, and neither did a pull from another history, so there is
+        nothing to put back."""
+        if manifest.left_sync_state:
             return False
         current = self._state_store.load()
         if current is None or current.snapshot_key != manifest.snapshot_key:

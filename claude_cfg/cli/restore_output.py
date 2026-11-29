@@ -125,7 +125,7 @@ def print_undo_result(result: UndoResult, wording: Optional[CommandWording] = No
             "changed after the pull (--force).[/yellow]"
         )
     print_mcp_undo_result(result.mcp_result)
-    if not result.state_restored and not result.files_already_undone and not result.partial:
+    if not result.state_restored and not result.files_already_undone and not result.sync_state_untouched:
         console.print(
             "  [dim]The sync state was left as it is, because a later push or pull "
             "already moved it past this snapshot.[/dim]"

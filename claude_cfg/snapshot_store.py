@@ -10,6 +10,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Optional
 
+from claude_cfg.damaged_snapshot import require_whole_file
 from claude_cfg.encryption import SnapshotCipher, is_encrypted
 from claude_cfg.errors import (
     DuplicateSnapshotIdError,
@@ -119,9 +120,11 @@ class SnapshotStore:
 
         An object named ``.zip.enc`` must be encrypted, a decrypted manifest
         must carry the id its key names, and a plain object is refused when
-        ``refuse_plain`` is set.
+        ``refuse_plain`` is set. An empty or cut-short file (a sync
+        placeholder) is a :class:`SnapshotDamagedError`.
         """
         blob = self._provider.download(entry.key)
+        require_whole_file(entry.snapshot_id, blob)
         if not is_encrypted(blob):
             self._check_plain_allowed(entry)
             return FetchedSnapshot(blob, encrypted=False)

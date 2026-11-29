@@ -14,7 +14,8 @@ import json
 from dataclasses import dataclass
 from typing import Callable, List, Optional
 
-from claude_cfg.autosave_manager import AutoSaveResult, ChangeReport
+from claude_cfg.autosave_manager import AutoSaveOutcome, AutoSaveResult, ChangeReport
+from claude_cfg.daily_notice import DailyNoticeGate
 from claude_cfg.command_wording import wording_for
 from claude_cfg.config import is_automatic_default, is_autosave_enabled
 from claude_cfg.display_text import printable_text
@@ -35,6 +36,8 @@ REMOTE_TIME_LIMIT_SECONDS = 3.0
 START_AUTOSAVE_TIME_LIMIT_SECONDS = 6.0
 END_AUTOSAVE_TIME_LIMIT_SECONDS = 20.0
 STARTUP_ALLOWANCE_SECONDS = 3.0
+# The "history folder not available" notice is shown at most once a day.
+FOLDER_NOTICE_KIND = "history_folder_unavailable"
 
 
 @dataclass(frozen=True)
@@ -56,10 +59,14 @@ class SessionHookTimeLimits:
 
 class SessionHookManager:
     def __init__(
-        self, actions: SessionHookActions, limits: Optional[SessionHookTimeLimits] = None
+        self,
+        actions: SessionHookActions,
+        limits: Optional[SessionHookTimeLimits] = None,
+        notice_gate: Optional[DailyNoticeGate] = None,
     ) -> None:
         self._actions = actions
         self._limits = limits or SessionHookTimeLimits()
+        self._notice_gate = notice_gate
 
     def start_notice_json(self) -> Optional[str]:
         """The one JSON line for ``start``, or None to print nothing."""
@@ -93,13 +100,18 @@ class SessionHookManager:
     def _autosave_or_held_line(self, cfg: dict, remote_newer: bool) -> Optional[str]:
         limit = self._limits.start_autosave_seconds
         if not remote_newer:
-            return autosave_line(
-                self._timed(lambda: self._actions.run_autosave(cfg), limit), wording_for(cfg)
-            )
+            result = self._timed(lambda: self._actions.run_autosave(cfg), limit)
+            return None if self._held_back(result) else autosave_line(result, wording_for(cfg))
         report = self._timed(lambda: self._actions.detect_changes(cfg), limit)
         if report is None or not report.needs_save:
             return None
         return autosave_held_line(wording_for(cfg))
+
+    def _held_back(self, result: Optional[AutoSaveResult]) -> bool:
+        """A missing history folder is reported once a day, not every session."""
+        if result is None or result.outcome is not AutoSaveOutcome.FOLDER_UNAVAILABLE:
+            return False
+        return self._notice_gate is not None and not self._notice_gate.allow(FOLDER_NOTICE_KIND)
 
     def _remote_status(self, cfg: dict) -> Optional[RemoteStatus]:
         """The backend check, only for a backend the user set up, else None."""

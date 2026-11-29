@@ -12,7 +12,9 @@ from claude_cfg import core
 from claude_cfg.autosave_manager import AutoSaveResult, ChangeReport
 from claude_cfg.autosave_setup import build_autosave_manager, detect_local_changes
 from claude_cfg.backend_library import missing_backend_library, save_unavailable_text
+from claude_cfg.daily_notice import DailyNoticeGate
 from claude_cfg.default_history import load_or_create_config
+from claude_cfg.paths import folder_notice_file
 from claude_cfg.providers import get_provider
 from claude_cfg.session_hook_manager import (
     SessionHookActions,
@@ -55,7 +57,7 @@ def build_session_hook_manager() -> SessionHookManager:
         detect_changes=_detect_changes,
         check_remote=_check_remote,
     )
-    return SessionHookManager(actions, TIME_LIMITS)
+    return SessionHookManager(actions, TIME_LIMITS, DailyNoticeGate(folder_notice_file()))
 
 
 @session_hook_app.command("start")

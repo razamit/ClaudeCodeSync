@@ -16,6 +16,7 @@ from typing import Callable, Optional
 
 from claude_cfg import snapshot as snap
 from claude_cfg.backup_manager import BackupManager, BackupRecord
+from claude_cfg.damaged_snapshot import require_readable_zip
 from claude_cfg.errors import UnsupportedSchemaError
 from claude_cfg.mcp_server_plan import McpServerPlan
 from claude_cfg.mcp_server_sync import McpApplyResult, McpBackupRecord, McpServerSyncManager
@@ -41,6 +42,14 @@ class PreparedPull:
     # Set when an encrypted snapshot opened on a machine with no passphrase
     # verifier; applying the pull stores it.
     new_passphrase_verifier: Optional[dict] = field(default=None, repr=False)
+    # Another history read with ``--from``. Its version is not this
+    # computer's, so the sync state is left alone, as after a partial pull.
+    source_folder: Optional[str] = None
+
+    @property
+    def records_sync_state(self) -> bool:
+        """A whole restore from this computer's own history moves the state."""
+        return not self.plan.partial and self.source_folder is None
 
 
 # Plans the MCP server part of a pull from the snapshot and the exact flag.
@@ -89,6 +98,7 @@ def prepare_pull(
     """
     entry = store.find_entry(snapshot_id=snapshot_id, key=key)
     fetched = store.fetch(entry)
+    require_readable_zip(entry.snapshot_id, fetched.zip_bytes)
     check_schema(entry, snap.read_manifest(fetched.zip_bytes))
     contents = SnapshotContents.from_zip(fetched.zip_bytes)
     snapshot_roots = contents.tracked if contents.tracked is not None else fallback_tracked
@@ -118,7 +128,7 @@ class PullManager:
 
     def apply(self, prepared: PreparedPull, keep_backups: int) -> PullOutcome:
         """Back up, write, delete, apply MCP changes, record the new sync state
-        (not after a partial pull) and prune backups.
+        (not after a partial pull or one from another history) and prune backups.
 
         Destinations are checked before the backup is taken, so a refused
         pull leaves no backup behind that claims it ran. MCP changes run
@@ -129,11 +139,12 @@ class PullManager:
         previous = self._state_store.load()
         mcp_record = self._mcp_record_for(prepared)
         backup = self._backups.create(
-            prepared.plan, prepared.entry, previous.to_dict() if previous else None, mcp_record
+            prepared.plan, prepared.entry, previous.to_dict() if previous else None, mcp_record,
+            source_folder=prepared.source_folder,
         )
         applied = self._writer.apply(prepared.plan, prepared.contents.member_modes)
         mcp_result = self._apply_mcp(prepared, mcp_record, backup)
-        if not prepared.plan.partial:
+        if prepared.records_sync_state:
             self._record_sync_state(prepared)
         pruned = self._backups.prune(keep_backups)
         return PullOutcome(prepared, applied, backup, pruned, mcp_result)

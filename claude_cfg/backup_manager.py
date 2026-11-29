@@ -62,10 +62,17 @@ class BackupManifest:
     # For each written file with a volatile-values rule, the hash of its
     # stable values (see claude_cfg.volatile_values). None in older backups.
     written_stable_hashes: Optional[dict] = None
+    # The other history a ``--from`` pull read, which never changed the sync state.
+    source_folder: Optional[str] = None
 
     @property
     def partial(self) -> bool:
         return bool(self.only_paths)
+
+    @property
+    def left_sync_state(self) -> bool:
+        """The pull never changed the sync state: partial, or from another history."""
+        return self.partial or bool(self.source_folder)
 
     @property
     def mcp_record(self) -> Optional[McpBackupRecord]:
@@ -160,6 +167,7 @@ class BackupManager:
         entry: SnapshotEntry,
         previous_state: Optional[dict],
         mcp_record: Optional[McpBackupRecord] = None,
+        source_folder: Optional[str] = None,
     ) -> Optional[BackupRecord]:
         """Back up what ``plan`` overwrites or deletes, and the MCP servers the
         pull changes. None when nothing changes."""
@@ -184,6 +192,7 @@ class BackupManager:
             target_dir=str(plan.target_dir.resolve()),
             only_paths=list(plan.only_paths) or None,
             written_stable_hashes=_stable_hashes_of(plan),
+            source_folder=source_folder,
         )
         self.save_manifest(BackupRecord(folder, manifest))
         return BackupRecord(folder, manifest)

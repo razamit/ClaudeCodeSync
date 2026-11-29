@@ -28,6 +28,8 @@ def autosave_summary(result: AutoSaveResult, wording: Optional[CommandWording] =
         return _saved_summary(result, wording or wording_for(None))
     if outcome is AutoSaveOutcome.NO_CHANGES:
         return "Nothing changed since the last saved version, so nothing was saved."
+    if outcome is AutoSaveOutcome.FOLDER_UNAVAILABLE:
+        return f"Skipped: {result.reason}, so nothing was saved."
     if outcome is AutoSaveOutcome.LOCKED:
         return "Skipped: another auto-save is running right now."
     if outcome is AutoSaveOutcome.NO_PASSPHRASE:

@@ -108,3 +108,27 @@ class RestoreSelectionError(ClaudeCfgError, ValueError):
 
 class BackendLibraryMissingError(ClaudeCfgError, ImportError):
     """The configured backend needs a library that is not installed here."""
+
+
+class KeyFileError(ClaudeCfgError):
+    """A history key file is missing, unreadable, malformed or not owner-only.
+
+    Its message names the file, never the key.
+    """
+
+
+class HistoryFolderError(ClaudeCfgError):
+    """A chosen history folder cannot be used as given."""
+
+
+class HistoryFolderUnavailableError(HistoryFolderError):
+    """The chosen history folder is missing right now, such as a sync app
+    that is not running or a disk that is not plugged in."""
+
+
+class SnapshotDamagedError(ClaudeCfgError):
+    """A version's file is empty, cut short or not a valid archive."""
+
+
+class HistoryCopyError(ClaudeCfgError):
+    """Copying versions into a history folder failed or would clash."""

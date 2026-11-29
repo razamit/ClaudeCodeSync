@@ -29,6 +29,7 @@ from claude_cfg.mcp_sync_setup import (
     external_members_for_push,
     mcp_plan_builder,
 )
+from claude_cfg.other_history import OtherHistory
 from claude_cfg.passphrase import PassphraseResolver, RememberedPassphrase
 from claude_cfg.passphrase_verifier import create_verifier
 from claude_cfg.paths import (
@@ -190,6 +191,35 @@ def prepare_pull(
     if prepared.encrypted and passphrase.value and not encryption_settings(cfg).get(VERIFIER_KEY):
         prepared = replace(prepared, new_passphrase_verifier=create_verifier(passphrase.value))
     return prepared
+
+
+def prepare_pull_from_other(
+    other: OtherHistory,
+    snapshot_id: Optional[int],
+    cfg: dict,
+    key: Optional[str] = None,
+    exact: bool = False,
+    allow_plain: bool = False,
+    selection: Optional[RestoreSelection] = None,
+) -> PreparedPull:
+    """Plan restoring a version of another history (``--from``) onto this
+    computer, with this computer's tracked list and MCP settings. Writes
+    nothing, and applying it never touches the other history or this
+    computer's sync state, so the next save records the result as this
+    computer's next version."""
+    transform = this_machine_transform()
+    prepared = pull_manager.prepare_pull(
+        store=other.store(allow_plain=allow_plain),
+        planner=RestorePlanner(transform),
+        target_dir=claude_dir(),
+        fallback_tracked=local_tracked(cfg),
+        snapshot_id=snapshot_id,
+        key=key,
+        exact=exact,
+        mcp_planner=mcp_plan_builder(cfg, claude_json_file(), transform),
+        selection=selection,
+    )
+    return replace(prepared, source_folder=str(other.path))
 
 
 def apply_pull(

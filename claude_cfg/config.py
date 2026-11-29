@@ -1,5 +1,6 @@
 import json
-from typing import Any
+from pathlib import Path
+from typing import Any, Optional
 
 from claude_cfg.paths import config_file, config_dir
 from claude_cfg.private_file import make_private_dirs, write_private_bytes
@@ -25,6 +26,9 @@ _MASKED_KEYS = {
 
 ENCRYPTION_KEY = "encryption"
 VERIFIER_KEY = "passphrase_verifier"
+# The path of a history key file (see claude_cfg.history_key_file). A path,
+# not a secret, so it is shown by ``config show``.
+KEY_FILE_SETTING = "key_file"
 _TRUE_STRINGS = {"true", "1", "yes", "on"}
 
 
@@ -44,6 +48,12 @@ def _is_truthy(value: Any) -> bool:
     if isinstance(value, str):
         return value.strip().lower() in _TRUE_STRINGS
     return bool(value)
+
+
+def configured_key_file(cfg: dict) -> Optional[Path]:
+    """The key file named in the encryption section, or None."""
+    raw = encryption_settings(cfg).get(KEY_FILE_SETTING)
+    return Path(str(raw)).expanduser() if isinstance(raw, str) and raw.strip() else None
 
 
 def is_encryption_enabled(cfg: dict) -> bool:

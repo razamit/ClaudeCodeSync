@@ -13,6 +13,12 @@ from claude_cfg.cli.command_context import (
     reported_errors,
 )
 from claude_cfg.cli.history_output import print_history
+from claude_cfg.cli.other_history_options import (
+    FROM_KEY_FILE_OPTION,
+    FROM_OPTION,
+    other_history_from,
+    print_reading_line,
+)
 from claude_cfg.cli.output import console, print_push_result
 from claude_cfg.command_wording import wording_for
 from claude_cfg.paths import claude_dir
@@ -60,13 +66,17 @@ def list_command(
         help="Show at most this many, newest first (default: 10 for the local history, "
         "all for a sync backend).",
     ),
+    from_folder: Optional[str] = FROM_OPTION,
+    key_file: Optional[str] = FROM_KEY_FILE_OPTION,
 ) -> None:
     """List the saved versions, newest first."""
     cfg = load_config_or_exit()
-    provider = get_provider(cfg)
     with reported_errors():
+        other = other_history_from(cfg, from_folder, key_file)
+        provider = other.provider() if other is not None else get_provider(cfg)
         snapshots = core.list_snapshots(provider)
     wording = wording_for(cfg)
+    print_reading_line(other)
     if not snapshots:
         console.print("No versions saved yet." if wording.local_words else "No snapshots found.")
         return

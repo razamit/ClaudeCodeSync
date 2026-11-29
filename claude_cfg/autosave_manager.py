@@ -24,6 +24,7 @@ class AutoSaveOutcome(str, Enum):
     NO_CHANGES = "no_changes"
     LOCKED = "locked"  # another process is saving right now
     NO_PASSPHRASE = "no_passphrase"  # encryption is on and nothing supplies it
+    FOLDER_UNAVAILABLE = "folder_unavailable"  # a chosen history folder is missing
     FAILED = "failed"
 
 
@@ -68,6 +69,9 @@ class AutoSaveActions:
     save_snapshot: Callable[[str], int]  # message -> new snapshot id
     prune_automatic: Callable[[], int]  # -> how many were deleted
     previous_snapshot_id: Callable[[int], Optional[int]]
+    # Why the history cannot be written to right now, such as a chosen folder
+    # whose sync app is not running; None when it can. Must create nothing.
+    storage_problem: Callable[[], Optional[str]] = lambda: None
 
 
 def error_reason(error: BaseException) -> str:
@@ -99,6 +103,9 @@ class AutoSaveManager:
             self._lock.release()
 
     def _run_locked(self) -> AutoSaveResult:
+        problem = self._actions.storage_problem()
+        if problem:
+            return AutoSaveResult(AutoSaveOutcome.FOLDER_UNAVAILABLE, reason=shortened(problem, REASON_LIMIT))
         report = self._actions.detect_changes()
         if report.error:
             return AutoSaveResult(AutoSaveOutcome.FAILED, reason=shortened(report.error, REASON_LIMIT))
