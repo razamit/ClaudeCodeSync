@@ -15,7 +15,7 @@ from claude_cfg.copied_settings_message import copied_settings_status_text
 from claude_cfg.history_copy import CopyReport
 from claude_cfg.history_folder_manager import FolderSwitchResult
 from claude_cfg.history_folder_status import SETUP_BACKEND, SETUP_FOLDER, FolderStatus
-from claude_cfg.history_scan import KIND_ROOT, FoundHistory
+from claude_cfg.history_scan import KIND_ROOT, FoundHistory, ScanResult
 from claude_cfg.program_name import command_hint, uses_slash_commands
 
 ROOT_LABEL = "History at the top of this folder (made by `claude-cfg init`)"
@@ -75,14 +75,24 @@ def _history_line(found: FoundHistory) -> str:
     return f"{label}{name}{mine}: " + ", ".join(parts)
 
 
-def print_scan(folder: Path, histories: List[FoundHistory]) -> None:
-    if not histories:
+def _print_skipped(skipped_folders: int) -> None:
+    if skipped_folders:
+        console.print(
+            f"Left out {skipped_folders} folder(s) that hold a history but are not named like a "
+            "computer, such as a copy made by a sync conflict."
+        )
+
+
+def print_scan(folder: Path, scanned: ScanResult) -> None:
+    if not scanned.histories:
         console.print(f"No history found in {shown(folder)}.")
+        _print_skipped(scanned.skipped_folders)
         return
     console.print(f"Histories in {shown(folder)}:")
-    for found in histories:
+    for found in scanned.histories:
         console.print(f"  {_history_line(found)}")
         console.print(f"    [dim]{shown(found.path)}[/dim]")
+    _print_skipped(scanned.skipped_folders)
 
 
 def _copy_lines(report: Optional[CopyReport], previous: Optional[Path], not_copied_from: Optional[Path]) -> List[str]:
@@ -128,6 +138,8 @@ def print_switch_result(result: FolderSwitchResult, heading: str) -> None:
     console.print(f"[green]{heading}: {shown(result.history_path)}[/green]")
     if result.replaced_backend:
         console.print(f"  Replaced the backend set up with `claude-cfg init` (storage: {shown(result.replaced_backend)}).")
+    if result.config_backup is not None:
+        console.print(f"  A copy of the old config is at {shown(result.config_backup)}. It holds the old backend's settings.")
     copy_lines = _copy_lines(result.copy, result.previous_history_path, result.not_copied_from)
     for line in copy_lines + _key_lines(result):
         console.print(f"  {line}")

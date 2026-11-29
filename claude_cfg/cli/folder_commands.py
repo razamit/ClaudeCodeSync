@@ -13,15 +13,24 @@ from claude_cfg import core
 from claude_cfg.cli.command_context import reported_errors
 from claude_cfg.cli.folder_output import print_folder_status, print_json, print_scan, print_switch_result
 from claude_cfg.computer_id import ComputerIdStore
+from claude_cfg.config_backup import ConfigFileBackup
 from claude_cfg.default_history import build_default_config, load_or_create_config
+from claude_cfg.exclusive_lock import ExclusiveFileLock
 from claude_cfg.history_folder import resolve_existing_folder
 from claude_cfg.history_folder_manager import HistoryFolderDependencies, HistoryFolderManager
 from claude_cfg.history_folder_status import read_folder_status
-from claude_cfg.history_key_setup import FolderEncryptionChoice, FolderEncryptionMode, HistoryKeySetup
+from claude_cfg.history_key_setup import FolderEncryptionChoice, HistoryKeySetup
 from claude_cfg.history_scan import HistoryScanManager
 from claude_cfg.machine_binding import build_machine_binding
 from claude_cfg.machine_bound_folder_switch import MachineBoundFolderSwitch
-from claude_cfg.paths import computer_id_file, history_dir, history_key_file, state_file
+from claude_cfg.paths import (
+    autosave_lock_file,
+    computer_id_file,
+    config_file,
+    history_dir,
+    history_key_file,
+    state_file,
+)
 from claude_cfg.providers import get_provider
 from claude_cfg.sync_state import SyncStateStore
 
@@ -55,6 +64,13 @@ def _saved_or_default_config() -> dict:
         return build_default_config()
 
 
+def _given_choice(encrypt: bool, no_encrypt: bool, key_file: Optional[str]) -> Optional[FolderEncryptionChoice]:
+    """The encryption answer, or None when no encryption option was given."""
+    if not encrypt and not no_encrypt and key_file is None:
+        return None
+    return _choice(encrypt, no_encrypt, key_file)
+
+
 def _choice(encrypt: bool, no_encrypt: bool, key_file: Optional[str], default=None) -> FolderEncryptionChoice:
     try:
         return FolderEncryptionChoice.from_options(encrypt, no_encrypt, key_file, default)
@@ -76,6 +92,8 @@ def build_folder_manager(id_store: Optional[ComputerIdStore] = None) -> HistoryF
             key_setup=HistoryKeySetup(history_key_file()),
             default_history_path=history_dir(),
             source_store=_source_store,
+            switch_lock=ExclusiveFileLock(autosave_lock_file()),
+            config_backup=ConfigFileBackup(config_file()),
         )
     )
 
@@ -101,11 +119,15 @@ def folder_scan(
     """List the histories in a folder, one per computer. Changes nothing and creates nothing."""
     with reported_errors():
         resolved = resolve_existing_folder(folder)
-        histories = HistoryScanManager(ComputerIdStore(computer_id_file()).load()).scan(resolved)
+        scanned = HistoryScanManager(ComputerIdStore(computer_id_file()).load()).scan(resolved)
     if as_json:
-        print_json({"folder": str(resolved), "histories": [found.to_dict() for found in histories]})
+        print_json({
+            "folder": str(resolved),
+            "histories": [found.to_dict() for found in scanned.histories],
+            "skipped_folders": scanned.skipped_folders,
+        })
     else:
-        print_scan(resolved, histories)
+        print_scan(resolved, scanned)
 
 
 @folder_app.command("use")
@@ -132,7 +154,7 @@ def folder_use_default(
     no_copy: bool = NO_COPY_OPTION,
 ) -> None:
     """Go back to the default local history folder, copying the versions saved so far. Not encrypted unless asked."""
-    choice = _choice(encrypt, no_encrypt, key_file, default=FolderEncryptionMode.PLAIN)
+    choice = _given_choice(encrypt, no_encrypt, key_file)
     with reported_errors():
         result = MachineBoundFolderSwitch(build_folder_manager).use_default(choice, replace_backend, copy_versions=not no_copy)
     print_switch_result(result, "Back to the default history folder")

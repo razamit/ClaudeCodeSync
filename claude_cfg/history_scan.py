@@ -6,12 +6,21 @@ init`` with the local backend makes) is listed as its own entry, of kind
 ``root``. Reading goes through :class:`ReadOnlyLocalProvider`, so a scan
 never writes, never creates a folder and never asks for a key: whether a
 version is encrypted is read from its name.
+
+Anyone who can write to a shared folder chooses the names in it, and the
+setup skill shows the scan to Claude, so a subfolder is listed only when its
+name has the exact shape of a computer id. Others that hold a history (a
+sync conflict copy such as "laptop-3fa9c1 (1)", or a name written to read
+as an instruction) are left out and only counted. The machine name read
+from a history's index is cleaned and capped before it is reported. A child
+folder that cannot be read is not a history and does not end the scan.
 """
 
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional
 
+from claude_cfg.computer_id import is_computer_id
 from claude_cfg.providers.read_only_local import ReadOnlyLocalProvider
 from claude_cfg.session_start_notice import safe_machine_name
 from claude_cfg.snapshot_index import INDEX_KEY, UNKNOWN_MACHINE, SnapshotEntry, SnapshotIndexManager
@@ -23,8 +32,19 @@ _SNAPSHOTS_FOLDER = SNAPSHOT_PREFIX.rstrip("/")
 
 
 def holds_history(folder: Path) -> bool:
-    """Whether ``folder`` looks like a history: ``snapshots/`` or ``index.json``."""
-    return (folder / _SNAPSHOTS_FOLDER).is_dir() or (folder / INDEX_KEY).is_file()
+    """Whether ``folder`` looks like a history: ``snapshots/`` or ``index.json``.
+    A folder that cannot be read is not one."""
+    try:
+        return (folder / _SNAPSHOTS_FOLDER).is_dir() or (folder / INDEX_KEY).is_file()
+    except OSError:
+        return False
+
+
+def _is_folder(path: Path) -> bool:
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
 
 
 @dataclass(frozen=True)
@@ -63,6 +83,14 @@ class FoundHistory:
         }
 
 
+@dataclass(frozen=True)
+class ScanResult:
+    """The histories a scan lists, and how many it left out by name."""
+
+    histories: List[FoundHistory]
+    skipped_folders: int = 0
+
+
 def _computer_name(entries: List[SnapshotEntry]) -> str:
     """The machine name of the newest version that has one, cleaned for display."""
     for entry in reversed(entries):
@@ -77,16 +105,20 @@ class HistoryScanManager:
     def __init__(self, this_computer_id: Optional[str]) -> None:
         self._this_computer_id = this_computer_id
 
-    def scan(self, folder: Path) -> List[FoundHistory]:
+    def scan(self, folder: Path) -> ScanResult:
         """Computer histories sorted by name, then the root history if any."""
-        found = [
-            self._describe(child, KIND_COMPUTER, child.name)
-            for child in sorted(folder.iterdir(), key=lambda path: path.name.casefold())
-            if child.is_dir() and holds_history(child)
-        ]
+        found: List[FoundHistory] = []
+        skipped = 0
+        for child in sorted(folder.iterdir(), key=lambda path: path.name.casefold()):
+            if not _is_folder(child) or not holds_history(child):
+                continue
+            if is_computer_id(child.name):
+                found.append(self._describe(child, KIND_COMPUTER, child.name))
+            else:
+                skipped += 1
         if holds_history(folder):
             found.append(self._describe(folder, KIND_ROOT, None))
-        return found
+        return ScanResult(found, skipped)
 
     def _describe(self, folder: Path, kind: str, computer_id: Optional[str]) -> FoundHistory:
         entries = SnapshotIndexManager(ReadOnlyLocalProvider(folder)).load_entries()

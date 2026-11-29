@@ -18,7 +18,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from claude_cfg.computer_id import is_computer_id
 from claude_cfg.errors import HistoryFolderError, HistoryFolderUnavailableError
+from claude_cfg.history_scan import holds_history
 from claude_cfg.paths import claude_dir, config_dir, home_dir
 
 HISTORY_FOLDER_KEY = "history_folder"
@@ -110,7 +112,19 @@ def resolve_chosen_folder(raw: str) -> Path:
             f"The tool's own folder ({tool_folder}) is inside {chosen}, so its key file and "
             "settings would be synced with the history. Choose a folder that does not contain it."
         )
+    _refuse_computer_history(chosen)
     return chosen
+
+
+def _refuse_computer_history(chosen: Path) -> None:
+    """A computer's own subfolder is a history, not a folder to keep histories
+    in: a new subfolder would be made inside it. A history at the top of a
+    folder made by ``init`` is not named like a computer, so it passes."""
+    if is_computer_id(chosen.name) and holds_history(chosen):
+        raise HistoryFolderError(
+            f"{chosen} is the history of the computer {chosen.name}, not a folder to keep "
+            f"histories in. You probably meant its parent folder, {chosen.parent}. Nothing was changed."
+        )
 
 
 def folder_problem(cfg: dict) -> Optional[str]:

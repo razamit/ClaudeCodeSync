@@ -43,6 +43,33 @@ def _permission_bits(path: Path) -> int:
     return os.stat(path).st_mode & 0o777
 
 
+def _change_mode(path: Path, mode: int) -> None:
+    """``os.chmod``. Tests replace this."""
+    os.chmod(path, mode)
+
+
+def make_owner_only(path: Path) -> None:
+    """On POSIX, tighten a key file that other accounts could read to 0600
+    before it is used, and refuse it when that does not work. A missing
+    file is left for :func:`read_key` to report. Windows is left as it is."""
+    if os.name == "nt":
+        return
+    try:
+        if not _permission_bits(path) & _GROUP_AND_OTHER_BITS:
+            return
+        _change_mode(path, PRIVATE_FILE_MODE)
+        still_open = bool(_permission_bits(path) & _GROUP_AND_OTHER_BITS)
+    except FileNotFoundError:
+        return
+    except OSError:
+        still_open = True
+    if still_open:
+        raise KeyFileError(
+            f"The key file {path} can be read by other accounts on this computer and could "
+            "not be made owner-only, so it was not used."
+        )
+
+
 def _require_owner_only(path: Path) -> None:
     """On POSIX, refuse a key file that others could read. Windows relies on
     per-user profile permissions and has no mode bits to check."""
@@ -112,6 +139,12 @@ def read_key(path: Path) -> str:
     return candidate.rstrip("=")
 
 
+def read_private_key(path: Path) -> str:
+    """The key text in the tool's own key file, after making it owner-only."""
+    make_owner_only(path)
+    return read_key(path)
+
+
 def _is_key_text(candidate: str) -> bool:
     if not _KEY_PATTERN.match(candidate):
         return False
@@ -130,7 +163,7 @@ def install_key_copy(source: Path, destination: Path) -> None:
     """
     key_text = read_key(source)
     if destination.exists():
-        if read_key(destination) != key_text:
+        if read_private_key(destination) != key_text:
             raise KeyFileError(
                 f"A different key file is already set up on this computer at {destination}. "
                 "Nothing was changed. Move that file away only if no history uses it."

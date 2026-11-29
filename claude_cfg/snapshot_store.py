@@ -16,6 +16,7 @@ from claude_cfg.errors import (
     DuplicateSnapshotIdError,
     PassphraseUnavailableError,
     PlainSnapshotRefusedError,
+    SnapshotDecryptionError,
     SnapshotIntegrityError,
     SnapshotRaceError,
 )
@@ -58,6 +59,23 @@ class FetchedSnapshot:
     encrypted: bool
 
 
+# Builds a one-line refusal for the version with the given id.
+RefusalMessage = Callable[[int], str]
+
+
+@dataclass(frozen=True)
+class ReadRefusals:
+    """Wording that replaces the default when a version is refused.
+
+    ``plain_version`` is used when ``refuse_plain`` stops a plain version,
+    and ``wrong_key`` when an encrypted version does not decrypt. None keeps
+    the default wording.
+    """
+
+    plain_version: Optional[RefusalMessage] = None
+    wrong_key: Optional[RefusalMessage] = None
+
+
 @dataclass(frozen=True)
 class _UploadedObject:
     entry: SnapshotEntry
@@ -72,6 +90,7 @@ class SnapshotStore:
     ``read_cipher`` opens encrypted snapshots. Whether a stored object is
     encrypted is decided from its bytes. ``refuse_plain`` makes reading a
     plain snapshot an error, for a machine that has encryption turned on.
+    ``refusals`` words those refusals for the caller, such as ``--from``.
     ``sleep`` and ``random_source`` pace race retries; tests replace them.
     """
 
@@ -86,6 +105,7 @@ class SnapshotStore:
         refuse_plain: bool = False,
         sleep: Callable[[float], None] = time.sleep,
         random_source: Callable[[], float] = random.random,
+        refusals: ReadRefusals = ReadRefusals(),
     ) -> None:
         self._provider = provider
         self._write_cipher = write_cipher
@@ -96,6 +116,7 @@ class SnapshotStore:
         self._refuse_plain = refuse_plain
         self._sleep = sleep
         self._random_source = random_source
+        self._refusals = refusals
 
     @property
     def encrypts_new_snapshots(self) -> bool:
@@ -132,9 +153,17 @@ class SnapshotStore:
             raise PassphraseUnavailableError(
                 f"Snapshot {entry.key} is encrypted and no passphrase was provided."
             )
-        zip_bytes = self._read_cipher.decrypt(blob)
+        zip_bytes = self._decrypt(entry, blob)
         _check_manifest_id(entry, zip_bytes)
         return FetchedSnapshot(zip_bytes, encrypted=True)
+
+    def _decrypt(self, entry: SnapshotEntry, blob: bytes) -> bytes:
+        try:
+            return self._read_cipher.decrypt(blob)
+        except SnapshotDecryptionError:
+            if self._refusals.wrong_key is None:
+                raise
+            raise SnapshotDecryptionError(self._refusals.wrong_key(entry.snapshot_id)) from None
 
     def _check_plain_allowed(self, entry: SnapshotEntry) -> None:
         if entry.key.endswith(ENCRYPTED_EXTENSION):
@@ -142,6 +171,8 @@ class SnapshotStore:
                 f"Snapshot {entry.key} is named as encrypted but is not encrypted. "
                 "It was not written by claude-cfg; nothing was restored from it."
             )
+        if self._refuse_plain and self._refusals.plain_version is not None:
+            raise PlainSnapshotRefusedError(self._refusals.plain_version(entry.snapshot_id))
         if self._refuse_plain:
             raise PlainSnapshotRefusedError(
                 f"Snapshot #{entry.snapshot_id} is not encrypted, but encryption is on "

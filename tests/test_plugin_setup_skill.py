@@ -191,7 +191,7 @@ def test_the_json_keys_the_skill_reads_exist(tmp_path):
     shown = json.loads(CliRunner().invoke(app, ["folder", "show", "--json"]).output)
     folder = tmp_path / "Drive"
     save_versions(folder / "laptop-1a2b3c", tmp_path / "source", ["first"])
-    scanned = HistoryScanManager(None).scan(folder)[0].to_dict()
+    scanned = HistoryScanManager(None).scan(folder).histories[0].to_dict()
     text = body()
     for key in ("setup", "history_folder", "versions", "available", "problem"):
         assert key in shown and f"`{key}`" in text, key

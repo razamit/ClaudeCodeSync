@@ -210,7 +210,9 @@ def prepare_pull_from_other(
     transform = this_machine_transform()
     prepared = pull_manager.prepare_pull(
         store=other.store(allow_plain=allow_plain),
-        planner=RestorePlanner(transform),
+        planner=RestorePlanner(
+            transform, member_policy=RestoreMemberPolicy(cfg.get("tracked", []))
+        ),
         target_dir=claude_dir(),
         fallback_tracked=local_tracked(cfg),
         snapshot_id=snapshot_id,

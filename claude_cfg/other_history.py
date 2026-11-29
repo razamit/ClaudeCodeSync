@@ -5,6 +5,11 @@ at the top of a folder, as ``folder scan`` lists them. It is only ever read:
 the provider refuses writes, nothing is created, and no key is asked for
 unless an encrypted version is opened, in which case the key comes from the
 ``--key-file`` the user gave.
+
+A history that holds encrypted versions refuses a plain one unless
+``--allow-plain`` is given, with or without a key file: anyone who can write
+to a shared folder can drop a plain version there, and nothing would show
+that it did not come from the computer that saved the others.
 """
 
 from dataclasses import dataclass
@@ -18,7 +23,9 @@ from claude_cfg.history_key_file import read_key
 from claude_cfg.history_scan import holds_history
 from claude_cfg.program_name import command_hint, uses_slash_commands
 from claude_cfg.providers.read_only_local import ReadOnlyLocalProvider
-from claude_cfg.snapshot_store import SnapshotStore
+from claude_cfg.snapshot_index import SnapshotIndexManager
+from claude_cfg.snapshot_keys import ENCRYPTED_EXTENSION
+from claude_cfg.snapshot_store import ReadRefusals, SnapshotStore
 
 
 def scan_hint() -> str:
@@ -32,6 +39,21 @@ def missing_key_message(folder: Path) -> str:
     return (
         f"The versions in {folder} are encrypted. Give a copy of the key file from the "
         "computer that saved them with --key-file."
+    )
+
+
+def plain_version_refused_message(snapshot_id: int) -> str:
+    return (
+        f"Version {snapshot_id} in that history is not encrypted although other versions there "
+        "are, so it was refused. If that computer saved without encryption at some time, run "
+        "the command again with --allow-plain."
+    )
+
+
+def wrong_key_file_message(snapshot_id: int) -> str:
+    return (
+        f"This key file does not open version {snapshot_id} of that history. It is probably not "
+        "the key file of the computer that saved it, or the version's file is damaged."
     )
 
 
@@ -86,11 +108,32 @@ class OtherHistory:
         key_file = self.key_file
         return DeferredPassphraseCipher(lambda: read_key(key_file))
 
+    def holds_encrypted_versions(self) -> bool:
+        """Whether any version in the history is named as encrypted."""
+        parsed = SnapshotIndexManager(self.provider()).list_parsed_keys()
+        return any(item.key.endswith(ENCRYPTED_EXTENSION) for item in parsed)
+
     def store(self, allow_plain: bool = False) -> SnapshotStore:
-        """A store that only reads. With a key file given, a plain version is
-        refused unless ``allow_plain``, as on a machine with encryption on."""
+        """A store that only reads. Unless ``allow_plain``, a plain version is
+        refused when the history holds encrypted versions, and, as before,
+        when a key file was given."""
+        has_encrypted = self.holds_encrypted_versions()
         return SnapshotStore(
             self.provider(),
             read_cipher=self._cipher(),
-            refuse_plain=self.key_file is not None and not allow_plain,
+            refuse_plain=not allow_plain and (has_encrypted or self.key_file is not None),
+            refusals=ReadRefusals(
+                plain_version=plain_version_refused_message if has_encrypted else None,
+                wrong_key=wrong_key_file_message if self.key_file is not None else None,
+            ),
         )
+
+    def check_key_file(self) -> None:
+        """With a key file given, open the newest encrypted version, so a
+        wrong key file is caught before a version is picked."""
+        if self.key_file is None:
+            return
+        store = self.store(allow_plain=True)
+        encrypted = [entry for entry in store.list_entries() if entry.key.endswith(ENCRYPTED_EXTENSION)]
+        if encrypted:
+            store.fetch(encrypted[-1])

@@ -14,6 +14,7 @@ from claude_cfg import history_key_file as key_mod
 from claude_cfg.cli import app, output
 from claude_cfg.encryption import is_encrypted
 from claude_cfg.history_key_file import read_key, write_new_key_file
+from claude_cfg.passphrase_verifier import create_verifier
 from claude_cfg.program_name import PROGRAM_NAME_ENV
 from claude_cfg.paths import (
     claude_dir,
@@ -205,7 +206,14 @@ def test_use_default_copies_back_and_decrypts(isolated_home, drive):
 
 
 def test_init_backend_needs_replace_backend(isolated_home, drive, tmp_path):
-    cfg_mod.save({"storage": "local", "local": {"path": str(tmp_path / "june")}, "tracked": ["settings.json"]})
+    june = tmp_path / "june"
+    cfg_mod.save({
+        "storage": "local", "local": {"path": str(june)}, "tracked": ["settings.json"],
+        "encryption": {"enabled": True, "passphrase": "backend-pw", "passphrase_verifier": create_verifier("backend-pw")},
+    })
+    _two_local_versions()
+    backend_before = read_tree(june)
+    assert len([name for name in backend_before if name.startswith("snapshots/")]) == 2
     result = _invoke("folder", "use", drive, "--no-encrypt")
     assert result.exit_code == 1 and "--replace-backend" in result.output
     assert list(drive.iterdir()) == []
@@ -214,7 +222,27 @@ def test_init_backend_needs_replace_backend(isolated_home, drive, tmp_path):
     cfg = json.loads(config_file().read_text())
     assert cfg["automatic_default"] is True and cfg["tracked"] == ["settings.json"]
     assert cfg["autosave"]["enabled"] is True
-    assert "not copied" in " ".join(result.output.split()) or "Nothing was copied" in result.output
+    assert cfg["encryption"] == {"enabled": False}
+    text = " ".join(result.output.split())
+    assert "Replaced the backend set up with `claude-cfg init` (storage: local)." in text
+    assert "Nothing was copied: the versions on that backend stay where they are." in text
+    assert "backend-pw" not in text
+    assert read_tree(june) == backend_before
+    assert list((_computer_folder(drive)).iterdir()) == []
+    assert SyncStateStore(state_file()).load() is None
+
+
+def test_the_saved_state_follows_the_copy_into_an_encrypted_folder(isolated_home, drive):
+    _two_local_versions()
+    local_key = SyncStateStore(state_file()).load().snapshot_key
+    assert local_key.endswith(".zip")
+    assert _invoke("folder", "use", drive, "--encrypt").exit_code == 0
+    state = SyncStateStore(state_file()).load()
+    assert state.snapshot_key == local_key + ".enc"
+    assert (_computer_folder(drive) / state.snapshot_key).is_file()
+    write_files(claude_dir(), {"settings.json": '{"v": 3}'})
+    status = _invoke("status")
+    assert status.exit_code == 0, status.output
 
 
 def test_show_reports_the_setup_without_changing_anything(isolated_home, drive):

@@ -9,13 +9,15 @@ import shutil
 import pytest
 from typer.testing import CliRunner
 
-from claude_cfg.autosave_manager import AutoSaveOutcome
+from claude_cfg.autosave_manager import REASON_LIMIT, AutoSaveOutcome
 from claude_cfg.autosave_setup import build_autosave_manager
 from claude_cfg.cli import app, output, session_hook_commands
 from claude_cfg.daily_notice import DailyNoticeGate
+from claude_cfg.display_text import shortened
 from claude_cfg.default_history import load_or_create_config
 from claude_cfg.paths import claude_dir, computer_id_file, config_file, folder_notice_file, history_dir
 from claude_cfg.program_name import PROGRAM_NAME_ENV
+from claude_cfg.session_hook_lines import folder_unavailable_line
 from tests.sync_helpers import read_tree, write_files
 
 runner = CliRunner()
@@ -46,11 +48,17 @@ def _unplug(drive) -> None:
     shutil.rmtree(drive.parent)
 
 
+def _expected_reason(drive) -> str:
+    """The reason names the folder in full, cut only where every reason is
+    cut, so a long temporary path does not change what is checked."""
+    return shortened(f"the history folder {drive} is not available", REASON_LIMIT)
+
+
 def test_autosave_writes_nothing_and_creates_nothing(chosen):
     _unplug(chosen)
     result = build_autosave_manager(load_or_create_config()).run()
     assert result.outcome is AutoSaveOutcome.FOLDER_UNAVAILABLE
-    assert str(chosen) in result.reason
+    assert result.reason == _expected_reason(chosen)
     assert not chosen.parent.exists()
 
 
@@ -67,7 +75,8 @@ def test_start_says_it_once_a_day_in_one_line(chosen):
     first = _start()
     message = json.loads(first)["systemMessage"]
     assert len(message.splitlines()) == 1
-    assert str(chosen) in message and "nothing was saved" in message
+    assert message == folder_unavailable_line(_expected_reason(chosen))
+    assert "nothing was saved" in message
     assert _start() == ""
     assert not chosen.parent.exists()
 
@@ -90,9 +99,12 @@ def test_start_names_the_setup_skill_inside_the_plugin(chosen, monkeypatch):
     _unplug(chosen)
     monkeypatch.setenv(PROGRAM_NAME_ENV, "config-history")
     message = json.loads(_start())["systemMessage"]
+    assert message == folder_unavailable_line(_expected_reason(chosen))
     assert message.startswith("config-history:")
-    assert "/config-history:setup" in message
-    assert "claude-cfg" not in message and "folder use" not in message
+    # The folder's own path may hold any text, so only the words around it are checked.
+    words = message.replace(_expected_reason(chosen), "")
+    assert "/config-history:setup" in words
+    assert "claude-cfg" not in words and "folder use" not in words
 
 
 def test_folder_back_saves_again(chosen):

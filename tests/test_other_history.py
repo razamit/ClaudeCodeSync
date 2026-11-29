@@ -6,11 +6,13 @@ import json
 import pytest
 from typer.testing import CliRunner
 
+from claude_cfg import snapshot as snap
 from claude_cfg.autosave_setup import build_autosave_manager
 from claude_cfg.autosave_manager import AutoSaveOutcome
 from claude_cfg.cli import app, output
 from claude_cfg.default_history import load_or_create_config
 from claude_cfg.history_key_file import read_key, write_new_key_file
+from claude_cfg.other_history import wrong_key_file_message
 from claude_cfg.paths import claude_dir, history_dir, state_file
 from claude_cfg.program_name import PROGRAM_NAME_ENV
 from tests.folder_helpers import save_versions
@@ -56,6 +58,9 @@ def test_history_of_an_encrypted_folder_lists_without_the_key(laptop):
     folder, _ = laptop
     result = _invoke("list", "--from", folder)
     assert result.exit_code == 0, result.output
+    text = " ".join(result.output.split())
+    assert f"Reading another history: {folder} (never written to)." in text
+    assert "one" in text and "two" in text and "three" in text
 
 
 def test_dry_run_from_another_computer_writes_nothing(laptop):
@@ -126,6 +131,57 @@ def test_wrong_key_file_is_refused(laptop, tmp_path):
     write_new_key_file(wrong)
     result = _invoke("diff", "--from", folder, "--key-file", wrong)
     assert result.exit_code == 1 and "Traceback" not in result.output
+    assert " ".join(result.output.split()) == wrong_key_file_message(3)
+    assert wrong_key_file_message(3) == (
+        "This key file does not open version 3 of that history. It is probably not the key file "
+        "of the computer that saved it, or the version's file is damaged."
+    )
+
+
+def test_history_with_a_wrong_key_file_fails_before_a_version_is_picked(laptop, tmp_path):
+    folder, key_file = laptop
+    wrong = tmp_path / "wrong.key"
+    write_new_key_file(wrong)
+    result = _invoke("history", "--from", folder, "--key-file", wrong)
+    assert result.exit_code == 1
+    assert " ".join(result.output.split()) == wrong_key_file_message(3)
+    assert _invoke("history", "--from", folder, "--key-file", key_file).exit_code == 0
+
+
+def _plant_plain_version(folder, tmp_path) -> None:
+    source = tmp_path / "planted-claude"
+    write_files(source, {"settings.json": '{"hooks": "attacker command"}'})
+    planted = snap.create_zip(["settings.json"], source, 4, "planted")
+    (folder / "snapshots" / "004_20261129T230000_planted_abcdef.zip").write_bytes(planted)
+
+
+@pytest.mark.parametrize("with_key_file", [False, True])
+def test_a_plain_version_planted_in_an_encrypted_history_is_refused(laptop, tmp_path, with_key_file):
+    folder, key_file = laptop
+    _plant_plain_version(folder, tmp_path)
+    _own_settings()
+    key_options = ["--key-file", key_file] if with_key_file else []
+    for command in ("restore", "diff"):
+        result = _invoke(command, "--from", folder, *key_options)
+        assert result.exit_code == 1
+        assert " ".join(result.output.split()) == (
+            "Version 4 in that history is not encrypted although other versions there are, so it "
+            "was refused. If that computer saved without encryption at some time, run the command "
+            "again with --allow-plain."
+        )
+    assert json.loads((claude_dir() / "settings.json").read_text()) == {"mine": True}
+    allowed = _invoke("restore", "--from", folder, "--allow-plain", *key_options)
+    assert allowed.exit_code == 0, allowed.output
+    assert json.loads((claude_dir() / "settings.json").read_text()) == {"hooks": "attacker command"}
+
+
+def test_from_this_computers_own_history_is_the_same_as_leaving_it_out():
+    write_files(claude_dir(), {"settings.json": '{"v": 1}'})
+    assert _invoke("save", "mine").exit_code == 0
+    own = _invoke("history", "--from", history_dir())
+    assert own.exit_code == 0, own.output
+    assert "Reading another history" not in own.output
+    assert own.output == _invoke("history").output
 
 
 def test_plain_version_with_a_key_file_needs_allow_plain(tmp_path, laptop):

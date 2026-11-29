@@ -93,3 +93,55 @@ def test_unreadable_source_version_stops_the_copy(tmp_path):
         HistoryCopyManager(_store(tmp_path / "old"), _target(tmp_path / "new"), None).copy_all()
     assert "Version 1" in str(raised.value) and "Nothing was switched" in str(raised.value)
     assert not (tmp_path / "new" / entries[0].key).exists()
+
+
+class _ChangingProvider(LocalProvider):
+    """A target whose stored copies read back changed, like a bad disk."""
+
+    def download(self, key: str) -> bytes:
+        content = super().download(key)
+        return content + b"changed" if key.startswith("snapshots/") else content
+
+
+def test_a_copy_that_does_not_read_back_the_same_is_removed_and_stops(tmp_path):
+    save_versions(tmp_path / "old", tmp_path / "src", ["one"])
+    target = _ChangingProvider({"local": {"path": str(tmp_path / "new")}})
+    with pytest.raises(HistoryCopyError) as raised:
+        HistoryCopyManager(_store(tmp_path / "old"), target, None).copy_all()
+    assert str(raised.value) == (
+        "The copy of version 1 did not read back the same, so it was removed. Nothing was switched."
+    )
+    assert not list((tmp_path / "new" / "snapshots").iterdir())
+
+
+def test_a_version_already_there_under_another_key_stops_the_copy(tmp_path):
+    save_versions(tmp_path / "old", tmp_path / "src", ["one"])
+    other = PassphraseCipher("o" * 43, scrypt_n=2**14)
+    HistoryCopyManager(_store(tmp_path / "old"), _target(tmp_path / "new"), other).copy_all()
+    cipher = PassphraseCipher(KEY, scrypt_n=2**14)
+    with pytest.raises(HistoryCopyError) as raised:
+        HistoryCopyManager(_store(tmp_path / "old"), _target(tmp_path / "new"), cipher).copy_all()
+    assert str(raised.value) == (
+        "Version 1 is already in the target but does not open with this key. Nothing was switched."
+    )
+
+
+def test_an_encrypted_version_left_in_a_plain_target_is_opened_by_the_first_key_that_fits(tmp_path):
+    save_versions(tmp_path / "old", tmp_path / "src", ["one", "two"])
+    cipher = PassphraseCipher(KEY, scrypt_n=2**14)
+    HistoryCopyManager(_store(tmp_path / "old"), _target(tmp_path / "new"), cipher).copy_all()
+    wrong = PassphraseCipher("w" * 43, scrypt_n=2**14)
+    report = HistoryCopyManager(
+        _store(tmp_path / "old"), _target(tmp_path / "new"), None, [wrong, cipher]
+    ).copy_all()
+    assert (report.left_encrypted, report.reader_index, report.already_there) == (2, 1, 2)
+
+
+def test_an_encrypted_version_no_key_opens_stops_the_copy(tmp_path):
+    save_versions(tmp_path / "old", tmp_path / "src", ["one"])
+    cipher = PassphraseCipher(KEY, scrypt_n=2**14)
+    HistoryCopyManager(_store(tmp_path / "old"), _target(tmp_path / "new"), cipher).copy_all()
+    with pytest.raises(HistoryCopyError) as raised:
+        HistoryCopyManager(_store(tmp_path / "old"), _target(tmp_path / "new"), None).copy_all()
+    assert str(raised.value).endswith("no key on this computer opens it. To keep it readable, give a "
+                                      "copy of its key file with --key-file. Nothing was switched.")

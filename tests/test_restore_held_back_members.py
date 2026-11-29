@@ -21,7 +21,9 @@ from claude_cfg import config as cfg_mod
 from claude_cfg import core
 from claude_cfg.autosave_setup import detect_local_changes
 from claude_cfg.cli import app, output
-from claude_cfg.paths import claude_dir
+from claude_cfg.default_history import load_or_create_config
+from claude_cfg.paths import claude_dir, history_dir
+from claude_cfg.providers.local import LocalProvider
 from claude_cfg.restore_member_policy import NOT_TRACKED_REASON
 from tests.memory_provider import MemoryProvider
 from tests.sync_helpers import push_from_other_machine, write_files
@@ -137,3 +139,42 @@ def test_unchanged_held_back_file_alone_does_not_ask_for_a_save():
     core.push("earlier build", old_cfg, MemoryProvider())
     write_files(claude_dir(), {"history.jsonl": "new"})
     assert not detect_local_changes(CFG).needs_save
+
+
+def _other_computer_history(tmp_path):
+    """Another computer's subfolder whose one version holds files a reference
+    could not add today, such as its prompt history."""
+    source = tmp_path / "other-claude"
+    write_files(source, {
+        "settings.json": '{"other": 1}', "history.jsonl": "OTHER COMPUTER PROMPTS",
+        "stats-cache.json": "other stats", "notes.txt": "other notes",
+    })
+    folder = tmp_path / "drive" / "laptop-aaaaaa"
+    tracked = ["settings.json", "history.jsonl", "stats-cache.json", "notes.txt"]
+    push_from_other_machine(LocalProvider({"local": {"path": str(folder)}}), source, tracked, "old build")
+    return folder
+
+
+def test_restore_from_another_history_holds_back_the_same_members(isolated_home, tmp_path):
+    folder = _other_computer_history(tmp_path)
+    write_files(claude_dir(), {"settings.json": '{"mine": 1}', "history.jsonl": "MY LIVE PROMPTS"})
+    preview = invoke("diff", "--from", str(folder))
+    assert f"history.jsonl: {NOT_TRACKED_REASON}" in preview
+    restored = invoke("restore", "--from", str(folder))
+    assert f"history.jsonl: {NOT_TRACKED_REASON}" in restored
+    assert (claude_dir() / "history.jsonl").read_text() == "MY LIVE PROMPTS"
+    assert not (claude_dir() / "stats-cache.json").exists() and not (claude_dir() / "notes.txt").exists()
+    assert (claude_dir() / "settings.json").read_text() == '{"other": 1}'
+
+
+def test_the_same_version_in_this_computers_own_history_is_held_back_too(isolated_home, tmp_path):
+    """The control: the normal restore path already held these back."""
+    load_or_create_config()
+    source = tmp_path / "other-claude"
+    write_files(source, {"settings.json": '{"other": 1}', "history.jsonl": "OTHER COMPUTER PROMPTS"})
+    provider = LocalProvider({"local": {"path": str(history_dir())}})
+    push_from_other_machine(provider, source, ["settings.json", "history.jsonl"], "old build")
+    write_files(claude_dir(), {"settings.json": '{"mine": 1}', "history.jsonl": "MY LIVE PROMPTS"})
+    invoke("restore")
+    assert (claude_dir() / "history.jsonl").read_text() == "MY LIVE PROMPTS"
+    assert (claude_dir() / "settings.json").read_text() == '{"other": 1}'

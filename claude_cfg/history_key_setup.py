@@ -14,7 +14,7 @@ from typing import Optional
 
 from claude_cfg.errors import KeyFileError
 from claude_cfg.history_folder import expand_home, is_same_or_inside
-from claude_cfg.history_key_file import install_key_copy, read_key, write_new_key_file
+from claude_cfg.history_key_file import install_key_copy, read_key, read_private_key, write_new_key_file
 
 
 class FolderEncryptionMode(str, Enum):
@@ -105,7 +105,7 @@ class HistoryKeySetup:
         elif not existed:
             write_new_key_file(self._tool_key_path)
         copied_from = choice.key_file if choice.mode is FolderEncryptionMode.KEY_FILE else None
-        return PreparedKey(self._tool_key_path, not existed, read_key(self._tool_key_path), copied_from)
+        return PreparedKey(self._tool_key_path, not existed, read_private_key(self._tool_key_path), copied_from)
 
     @staticmethod
     def _refuse_key_inside(key_file: Path, chosen_folder: Optional[Path]) -> None:

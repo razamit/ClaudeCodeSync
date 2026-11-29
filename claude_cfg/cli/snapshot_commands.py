@@ -76,6 +76,8 @@ def list_command(
     cfg = load_config_or_exit()
     with reported_errors():
         other = other_history_from(cfg, from_folder, key_file)
+        if other is not None:
+            other.check_key_file()
         provider = other.provider() if other is not None else get_provider(cfg)
         snapshots = core.list_snapshots(provider)
     wording = wording_for(cfg)

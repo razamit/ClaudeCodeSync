@@ -1,10 +1,12 @@
 """G4: the folder a user names, with real-world spellings, and the folders refused.
 Also the providers that never create a chosen folder."""
 
+from pathlib import Path
+
 import pytest
 
 from claude_cfg.errors import HistoryFolderError, HistoryFolderUnavailableError
-from claude_cfg.history_folder import folder_problem, resolve_chosen_folder, resolve_existing_folder
+from claude_cfg.history_folder import folder_problem, is_same_or_inside, resolve_chosen_folder, resolve_existing_folder
 from claude_cfg.paths import CLAUDE_CFG_HOME_ENV, claude_dir, config_dir
 from claude_cfg.providers.local import LocalProvider
 from claude_cfg.providers.read_only_local import ReadOnlyLocalProvider
@@ -57,6 +59,14 @@ def test_folders_inside_the_claude_or_tool_folder_are_refused(isolated_home, ins
     assert "inside" in str(raised.value)
     with pytest.raises(HistoryFolderError):
         resolve_chosen_folder(str(base))
+
+
+def test_same_or_inside_ignores_letter_case():
+    base = Path("/Users/Amit/Library/CloudStorage/My Drive")
+    assert is_same_or_inside(Path("/users/amit/library/cloudstorage/my drive"), base)
+    assert is_same_or_inside(Path("/USERS/AMIT/Library/CloudStorage/MY DRIVE/Claude/laptop"), base)
+    assert not is_same_or_inside(Path("/users/amit/library/cloudstorage/my drive copy"), base)
+    assert not is_same_or_inside(Path("/users/amit/library"), base)
 
 
 def test_folder_holding_the_tool_folder_is_refused(isolated_home, tmp_path, monkeypatch):

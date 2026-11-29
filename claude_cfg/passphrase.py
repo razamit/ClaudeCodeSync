@@ -7,7 +7,7 @@ from typing import Callable, Mapping, Optional
 
 from claude_cfg.config import configured_key_file, encryption_settings, is_encryption_enabled
 from claude_cfg.errors import PassphraseMismatchError, PassphraseUnavailableError
-from claude_cfg.history_key_file import read_key
+from claude_cfg.history_key_file import read_private_key
 from claude_cfg.passphrase_verifier import VERIFIER_KEY, verifier_matches
 from claude_cfg.program_name import terminal_command_text, uses_slash_commands
 
@@ -65,9 +65,11 @@ def passphrase_available_without_prompt(
 class PassphraseResolver:
     """Resolve the passphrase in a fixed order.
 
-    1. The ``CLAUDE_CFG_PASSPHRASE`` environment variable.
-    2. The key file named by ``encryption.key_file``. When one is named and
-       cannot be read, that is a :class:`KeyFileError`, never a prompt.
+    1. The key file named by ``encryption.key_file``. When one is named, the
+       environment variable is ignored, since the key file is what that
+       history was encrypted with. A named key file that cannot be read is
+       a :class:`KeyFileError`, never a prompt.
+    2. The ``CLAUDE_CFG_PASSPHRASE`` environment variable.
     3. ``encryption.passphrase`` in the config file.
     4. An interactive hidden prompt, only when stdin is a terminal.
     5. Otherwise a :class:`PassphraseUnavailableError` naming the env var.
@@ -105,12 +107,12 @@ class PassphraseResolver:
 
     def _find(self) -> tuple[str, bool]:
         """The passphrase, and whether it was typed at the prompt."""
+        key_file = configured_key_file(self._cfg)
+        if key_file is not None:
+            return read_private_key(key_file), False
         from_env = self._environ.get(PASSPHRASE_ENV_VAR, "")
         if from_env:
             return from_env, False
-        key_file = configured_key_file(self._cfg)
-        if key_file is not None:
-            return read_key(key_file), False
         from_config = encryption_settings(self._cfg).get("passphrase") or ""
         if from_config:
             return str(from_config), False

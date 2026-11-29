@@ -27,15 +27,16 @@ from claude_cfg.history_key_setup import PreparedKey
 from claude_cfg.passphrase_verifier import create_verifier
 
 
-def encryption_section(prepared: PreparedKey, reading_key: Optional[Path] = None) -> dict:
+def encryption_section(prepared: PreparedKey, reading_settings: Optional[dict] = None) -> dict:
     """``{"enabled": true, "key_file": ..., "passphrase_verifier": ...}`` for a
-    key, else ``{"enabled": false}``. ``reading_key`` keeps a key file named
-    for reading versions that are already encrypted. A saved passphrase from
-    an earlier setup is not carried over: it belongs to the old history."""
+    key, else ``{"enabled": false}``. ``reading_settings`` (a key file, or a
+    saved passphrase and its verifier) keep versions that stay encrypted in a
+    history without encryption readable (:mod:`claude_cfg.reading_keys`).
+    With a new key, the history's encrypted versions all open with it, so a
+    saved passphrase from an earlier setup is not carried over."""
     if prepared.key_text is None:
         section: dict = {"enabled": False}
-        if reading_key is not None:
-            section[KEY_FILE_SETTING] = str(reading_key)
+        section.update(reading_settings or {})
         return section
     return {
         "enabled": True,
