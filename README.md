@@ -97,39 +97,13 @@ Credentials are never captured, so a restore does not change your sign-in.
 
 ## Choose where the history is saved
 
-By default the history stays on your machine, so it is lost with the machine. To keep it in a folder that gets backed up, type `/config-history:setup` and choose to save the history to a folder. Claude asks for the folder's full path. On a Mac, a Google Drive folder that syncs is under `~/Library/CloudStorage/`, and dragging a folder from Finder into the terminal pastes its path. The folder must exist already: the tool never creates it.
-
-Before anything changes, the skill shows what it will do and waits for your yes. Then:
-
-- **Each computer gets its own subfolder**, named after the computer, such as `Backups/macbook-pro-3f9c1a/`. The versions saved so far are copied there, and the old history stays where it was. Automatic saving stays on.
-- **This is backup and restore, not sync.** Computers do not follow each other. A change on your laptop is saved in the laptop's subfolder and reaches another computer only when you restore it there. No computer writes into another computer's subfolder.
-- **Encryption is offered and recommended.** The tool makes a random key and keeps it in a key file on this computer, `~/.claude-cfg/history-folder.key`, readable only by you. The key file is never written to the chosen folder and never shown in the conversation. Keep a copy of it somewhere safe, such as a password manager. If the file is lost, the history in that folder cannot be read, and nobody can recover it. Never type or paste a key into the chat: the skill only asks for the path of a key file.
-- **What stays readable when encrypted.** The contents of each version are encrypted. The computer's subfolder name, the number of versions and their sizes, and each version's number, date and label (in the file names and in `index.json`) are not. Keep secrets out of save labels.
-- **Without encryption**, anyone who can open the folder can read your settings, including any API key in them. For a synced folder, that includes the sync provider and anyone who gets into the account.
-
-To go back to the default folder, type `/config-history:setup` again and choose that. The versions are copied back and also stay in the chosen folder.
-
-**What a synced folder can and cannot do.** The tool writes to the folder on your disk, and the sync app uploads it.
-
-- The upload happens in the background. No sync app promises to finish before the computer sleeps or shuts down, so the backup can be one version behind. After a change you care about, let the sync app finish before you shut down.
-- A version saved on another computer may not be downloaded to this one yet. The tool says so ("not fully downloaded on this computer") instead of failing in a strange way. Making the folder available offline in the sync app avoids it.
-- If the folder is not there when a session starts, for example because the sync app is not running or a disk is unplugged, nothing is saved, and a notice says so once a day. The folder is never created by the tool, so a history never lands in an empty folder in the wrong place. If the folder is gone for good, `/config-history:setup` can go back to the default folder without copying the versions; they stay in the chosen folder.
-
-**How this differs from `claude-cfg init`.** `init` sets up one history on a backend that several computers share, and leaves automatic saving off, because every computer saves into the same place. `setup` gives each computer its own history in a folder and keeps automatic saving on, because no computer writes into another's history. Use `init` to keep machines in sync; use `setup` for a backup to restore from.
+By default the history stays on your machine, so it is lost with the machine. To keep it in a folder that gets backed up, such as a Google Drive folder, type `/config-history:setup` and choose to save the history to a folder. Each computer gets its own subfolder there, encryption is offered and recommended, and nothing changes before you say yes. See [HISTORY-FOLDER.md](HISTORY-FOLDER.md) for how it works: the key file and how to keep a copy of it, what stays readable, going back to the default folder, and what a synced folder can and cannot do.
 
 ---
 
 ## Set up a new computer
 
-On the new computer, install the plugin and make sure the folder is synced there. If the history is encrypted, have your copy of the old computer's key file at hand, such as a file saved from your password manager. Then type `/config-history:setup new computer`.
-
-1. Claude asks for the folder's path and lists the histories in it, one per computer, with the number of versions, the date of the newest and whether it is encrypted.
-2. Pick the computer to restore from. If its history is encrypted, Claude asks for the path of your copy of its key file. It never asks for the key itself.
-3. Pick a version, see what it would change, and choose all files or only some, as with `/config-history:restore`. Claude shows the version and the files and restores only after a clear yes. Files it replaces are backed up first, and `/config-history:undo` reverts the restore.
-4. Claude then offers to have this computer save its own history in the same folder. It can use the old computer's key file, so there is one file to keep.
-5. Restart Claude Code so the restored settings load.
-
-A restore does not bring your sign-in (credentials are never saved, so sign in again), plugin caches (plugins listed in the restored settings may need installing again from `/plugin`), or MCP servers, unless MCP sync was on. The full list is under [Never captured](#never-captured). A history at the top of the folder, made by `claude-cfg init`, is listed too. If it is encrypted, it uses a passphrase, which the skill never takes; restore it with the `claude-cfg` CLI in a terminal instead.
+On the new computer, install the plugin, make sure the folder is synced there, and if the history is encrypted, have your copy of the old computer's key file at hand. Then type `/config-history:setup new computer`. Claude lists the histories in the folder, restores the version you pick after a clear yes, and offers to have this computer save its own history there too. [HISTORY-FOLDER.md](HISTORY-FOLDER.md#set-up-a-new-computer) has the steps, what a restore does not bring, and what happens after Migration Assistant, a backup restore or a disk clone.
 
 ---
 
@@ -154,7 +128,7 @@ The bootstrap does one of two things:
 **What it writes, and where.**
 
 - `~/.claude-cfg/history/`: the saved versions, one zip file per version, plus an `index.json`. If you chose a folder with `/config-history:setup`, new versions go to this computer's subfolder of that folder instead.
-- `~/.claude-cfg/computer-id` and `~/.claude-cfg/history-folder.key`: this computer's id, which names its subfolder in a chosen folder, and the key file, only when you chose encryption. The key file is owner-only and never leaves this folder.
+- `~/.claude-cfg/machine-fingerprint`, `computer-id` and `history-folder.key`: a hash of this machine's identifier, which tells this computer apart from a copy of the folder (see [SECURITY.md](SECURITY.md)); this computer's id, which names its subfolder in a chosen folder; and the key file, only when you chose encryption. The key file is owner-only and never leaves this folder.
 - `~/.claude-cfg/config.json`, `state.json` and `autosave.lock`: the tool's settings (written on first run), a record of the last saved version with file hashes, and a lock so two sessions never save at once.
 - `~/.claude-cfg/plugin-python`: a one-line file holding the path of the private environment's Python, which the `config-history` command reads.
 - `~/.claude-cfg/backups/`: copies of the files a restore replaces, kept for the newest 10 restores. Written only when you restore.
@@ -320,7 +294,7 @@ claude-cfg restore --point 3  # restore a specific snapshot
 | `claude-cfg config autosave [--enable\|--disable] [--keep N]` | Show, enable or disable auto-save, and set how many automatic versions to keep (default 50) |
 | `claude-cfg folder show [--json]` | Show where this computer's history is saved, whether it is encrypted, the key file's path and the number of versions. Changes nothing |
 | `claude-cfg folder scan FOLDER [--json]` | List the histories in a folder, one per computer. Changes nothing and creates nothing |
-| `claude-cfg folder use FOLDER --encrypt\|--no-encrypt\|--key-file FILE` | Save this computer's history in its own subfolder of an existing FOLDER, copying the versions saved so far. Give exactly one of the three. Automatic saving stays on. `--replace-backend` replaces a backend set up with `init` |
+| `claude-cfg folder use FOLDER --encrypt\|--no-encrypt\|--key-file FILE` | Save this computer's history in its own subfolder of an existing FOLDER, copying the versions saved so far. Give exactly one of the three. Automatic saving keeps its setting. `--replace-backend` replaces a backend set up with `init` and turns automatic saving on |
 | `claude-cfg folder use-default [--no-copy]` | Go back to the default local folder, copying the versions back. `--no-copy` switches without copying, for when the chosen folder is gone; the versions stay there |
 | `claude-cfg integrate install\|remove\|status` | Manage the Claude Code session hooks and the `/cfg-push` skill |
 | `claude-cfg session-hook start\|end` | What the session hooks run. They never prompt and always exit 0. You do not need to run them yourself |
@@ -336,7 +310,7 @@ Errors print as one line with no traceback, because a traceback could show a tok
 | `CLAUDE_CONFIG_DIR` | Use this folder instead of `~/.claude/`. Must be an absolute path |
 | `CLAUDE_CFG_HOME` | Use this folder instead of `~/.claude-cfg/` for the config, sync state, backups and the default local history. Must be an absolute path |
 | `CLAUDE_CFG_PROGRAM_NAME` | The command name that hints and notices print, such as `config-history`. The plugin sets it. Only a plain name is accepted; anything else is ignored |
-| `CLAUDE_CFG_PASSPHRASE` | The snapshot passphrase, for encrypted snapshots. When set, it is used before a key file |
+| `CLAUDE_CFG_PASSPHRASE` | The snapshot passphrase, for encrypted snapshots. Ignored for a history that has a key file |
 | `CLAUDE_CFG_DEBUG` | Set to `1` to print a traceback on errors |
 
 ---
@@ -375,8 +349,8 @@ It asks for a passphrase twice, then asks whether to save it in your local confi
 
 **Where the passphrase comes from.** `claude-cfg` looks in this order:
 
-1. the `CLAUDE_CFG_PASSPHRASE` environment variable
-2. the key file named by `encryption.key_file`, which `folder use --encrypt` or `--key-file` sets up (see [Choose where the history is saved](#choose-where-the-history-is-saved)). A key file that is named but cannot be read is an error, never a prompt
+1. the key file named by `encryption.key_file`, which `folder use --encrypt` or `--key-file` sets up (see [Choose where the history is saved](#choose-where-the-history-is-saved)). When one is named, nothing else is tried and `CLAUDE_CFG_PASSPHRASE` is ignored. A key file that is named but cannot be read is an error, never a prompt
+2. the `CLAUDE_CFG_PASSPHRASE` environment variable
 3. the `encryption.passphrase` value in `~/.claude-cfg/config.json`
 4. a hidden prompt, but only when it is running in a terminal
 

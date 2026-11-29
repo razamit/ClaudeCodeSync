@@ -3,26 +3,25 @@
 The skill guides choosing a history folder and restoring on a new computer
 (decision rows 23 and 24). It runs only when typed, pre-approves only the
 read-only ``folder show``, confirms in the conversation before anything
-changes, and never takes a key. Reads files only, apart from building one
-small history to read the JSON keys the skill relies on.
+changes, and never takes a key. Reads files only. Whether the commands,
+options, JSON keys and messages the skill names are the tool's own is
+checked against real runs in ``test_setup_skill_commands.py`` and
+``test_setup_skill_messages.py``.
 """
 
-import json
 import re
 from pathlib import Path
 
 import pytest
-from typer.testing import CliRunner
 
-from claude_cfg.cli import app
-from claude_cfg.history_scan import HistoryScanManager
-from tests.folder_helpers import save_versions
 from tests.test_plugin_manifest import EXPECTED_SKILLS, REPO_ROOT, SKILLS_DIR, parse_frontmatter, skill_body
 
 SETUP_FILE = SKILLS_DIR / "setup" / "SKILL.md"
 CANCEL_CHOICE = '"Cancel, change nothing"'
 # The start of every question the skill asks, in the order they appear.
 SETUP_QUESTIONS = [
+    "Ask whether to give it one in the same folder",
+    "Ask for the full path of their copy of the key file, with",
     "Ask what they want to do",
     "Ask for the folder's full path",
     "ask for the path again, with",
@@ -30,6 +29,7 @@ SETUP_QUESTIONS = [
     "ask whether to save this computer's history in the folder instead",
     "ask for the full path of their copy of the key file",
     "ask which one they want",
+    "Ask whether to go on",
     "ask whether to restore everything or only some of the files",
     'Ask: "Restore this version now?"',
     "ask whether this computer should start saving its own history",
@@ -37,6 +37,9 @@ SETUP_QUESTIONS = [
     'Ask: "Set this up now?"',
     'Ask: "Go back to the default folder now?"',
     'Ask: "Go back without copying the versions?"',
+    "Ask whether to use the parent folder",
+    'Offer "Encrypt with this computer\'s key"',
+    "Ask for the full path of their copy of that key file",
 ]
 # Each confirmation, and the command it must come before.
 CONFIRMATIONS = [
@@ -137,6 +140,15 @@ def test_hard_rules_about_keys_are_stated(rule):
     assert rule in body()
 
 
+def test_no_instruction_opens_a_key_file():
+    """The one mention of `cat` and of a key file's contents is the rule
+    against them, and the only commands named are the tool's own."""
+    text = body()
+    assert text.count("`cat`") == 1 and text.count("contents") == 1
+    commands = set(re.findall(r"`([a-z][a-z-]*) [^`]*`", text))
+    assert commands == {"config-history", "claude-cfg"}, commands
+
+
 def test_paths_are_quoted_and_unsafe_ones_refused():
     text = body()
     assert "Put every path in a command in double quotes." in text
@@ -174,30 +186,50 @@ def test_the_skill_names_the_honest_limits_and_after_restore_steps():
         assert phrase in text, phrase
 
 
-def _source_text() -> str:
-    return "\n".join(path.read_text(encoding="utf-8") for path in (REPO_ROOT / "claude_cfg").rglob("*.py"))
-
-
-@pytest.mark.parametrize("message", [
-    "History folder set", "Nothing was changed", "Wrong passphrase or corrupted snapshot",
-    "are encrypted", "--no-copy",
-])
-def test_the_output_the_skill_waits_for_is_what_the_tool_prints(message):
-    assert message in body()
-    assert message in _source_text()
-
-
-def test_the_json_keys_the_skill_reads_exist(tmp_path):
-    shown = json.loads(CliRunner().invoke(app, ["folder", "show", "--json"]).output)
-    folder = tmp_path / "Drive"
-    save_versions(folder / "laptop-1a2b3c", tmp_path / "source", ["first"])
-    scanned = HistoryScanManager(None).scan(folder).histories[0].to_dict()
+def test_only_the_already_saving_line_counts_as_already_set_up():
+    """Failures also say "Nothing was changed", so the skill must not key on it."""
     text = body()
-    for key in ("setup", "history_folder", "versions", "available", "problem"):
-        assert key in shown and f"`{key}`" in text, key
-    for key in ("computer_name", "newest_timestamp", "this_computer", "empty_version_files", "path"):
-        assert key in scanned and f"`{key}`" in text, key
-    assert scanned["kind"] in ("computer", "root") and "`root`" in text
+    assert 'If the output starts with "Already saving to", tell the user it was already set up' in text
+    assert '"Nothing was changed"' not in text
+    assert "Any other output that is not a success is a failure" in text
+
+
+def test_each_confirmation_is_asked_even_when_the_prompt_is_off():
+    text = body()
+    assert "asked in the conversation even when Claude Code's permission prompt is turned off" in text
+    assert "say instead that nothing more was changed" in text
+
+
+def test_going_back_without_copying_is_only_for_a_folder_gone_for_good():
+    text = body()
+    assert "Going back without copying them is only for a folder that is gone for good." in text
+    assert "it can never save to that same folder again" in text
+    assert 'recommend "Cancel, change nothing" and fixing that first' in text
+
+
+def test_the_restore_hint_in_the_kept_line_is_not_passed_on():
+    assert "Do not pass on the rest of that line." in body()
+
+
+def test_a_missing_key_file_never_gets_a_new_key():
+    text = body()
+    assert "`key_file_present` is false" in text
+    assert "do not offer a new key" in text
+
+
+def _anchors(markdown: str) -> set:
+    """GitHub's anchors for the headings of a Markdown file."""
+    headings = re.findall(r"^#+ (.+)$", markdown, re.MULTILINE)
+    return {re.sub(r"[^a-z0-9 -]", "", heading.lower()).replace(" ", "-") for heading in headings}
+
+
+@pytest.mark.parametrize("source", ["README.md", "HISTORY-FOLDER.md", "SECURITY.md", "PORTABILITY.md"])
+def test_links_between_the_docs_reach_a_heading(source):
+    """The history folder detail moved out of the README; its links must still land."""
+    text = (REPO_ROOT / source).read_text(encoding="utf-8")
+    for target, anchor in re.findall(r"\]\(([A-Z-]+\.md)?#([a-z0-9-]+)\)", text):
+        linked = (REPO_ROOT / target).read_text(encoding="utf-8") if target else text
+        assert anchor in _anchors(linked), (source, target, anchor)
 
 
 def test_readme_lists_every_skill_in_its_table():
