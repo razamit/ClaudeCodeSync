@@ -15,6 +15,7 @@ from claude_cfg.errors import RestoreConflictError, UnsafeSnapshotEntryError
 from claude_cfg.exclusion_filter import is_excluded
 from claude_cfg.external_members import is_external_member
 from claude_cfg.file_modes import grant_stored_execute
+from claude_cfg.file_references import is_denied_for_reference
 from claude_cfg.path_identity import path_identity
 from claude_cfg.path_matching import CaseProbe, folder_ignores_case
 from claude_cfg.restore_plan import RestorePlan
@@ -31,8 +32,15 @@ class AppliedRestore:
     written: list[str] = field(default_factory=list)
     deleted: list[str] = field(default_factory=list)
     refused_deletes: list[str] = field(default_factory=list)
+    # Refused deletes with a reason of their own: a symlink on the way that
+    # leads somewhere a restore never deletes, or a file the system kept.
+    refused_delete_reasons: dict[str, str] = field(default_factory=dict)
     # Created files whose saved execute bit could not be set.
     not_made_executable: list[str] = field(default_factory=list)
+
+
+# Why the delete gate refused a name, when it is not about where it leads.
+REFUSED_DELETE_REASON = "it is excluded, outside the tracked folders, or behind a symlink"
 
 
 class SafeDeleter:
@@ -43,6 +51,15 @@ class SafeDeleter:
     system splits names, or as ``windows`` says): never absolute, never with
     ``..``, an empty or a ``.`` part. So a file restore wrote, such as
     ``commands/note\\`` on macOS, can be removed again, and nothing else can.
+    The tracked roots are split the same way, so a root and a name always
+    compare as the same path.
+
+    Where the delete really lands is checked as well, the way a write is
+    (:func:`resolve_inside`): when a symlinked folder on the way leads it
+    onto a path the exclusion filter excludes, or onto another path the
+    deny list names (history, logs, caches), it is refused with a reason
+    (:meth:`landing_refusal`). A file the system will not remove (a
+    read-only folder, a file in use) is refused too, never raised.
     """
 
     def __init__(
@@ -50,7 +67,7 @@ class SafeDeleter:
     ) -> None:
         self._target_dir = target_dir
         self._base = target_dir.resolve()
-        self._roots = tracked_roots
+        self._roots = [platform_relative_path(root, windows) for root in tracked_roots]
         self._windows = windows
 
     def may_delete(self, relative_path: str) -> bool:
@@ -62,24 +79,58 @@ class SafeDeleter:
         path = self._target_dir / relative_path
         if not path.resolve().is_relative_to(self._base):
             return False
+        if self.landing_refusal(relative_path) is not None:
+            return False
         return path.is_file() or path.is_symlink()
 
-    def delete(self, relative_path: str) -> bool:
-        """Remove one file and any folders it leaves empty. False when refused."""
+    def landing_refusal(self, relative_path: str) -> Optional[str]:
+        """Why a delete of ``relative_path`` would land in the wrong place, or
+        None. The landing is the folder resolved plus the file's own name, so
+        a symlink that is itself the file is removed, not what it points to."""
+        path = self._target_dir / relative_path
+        landing = path.parent.resolve() / path.name
+        if not landing.is_relative_to(self._base):
+            return None
+        landing_path = landing.relative_to(self._base).as_posix()
+        if is_excluded(landing_path):
+            return f"it leads to {landing_path}, which is never saved or restored"
+        own_path = platform_relative_path(relative_path, self._windows)
+        if path_identity(landing_path) == path_identity(own_path):
+            return None
+        if is_denied_for_reference(landing_path, windows=False):
+            return f"it leads to {landing_path}, which is never deleted through a symlink"
+        return None
+
+    def delete_or_explain(self, relative_path: str) -> Optional[str]:
+        """Remove one file and any folders it leaves empty. None when it was
+        removed, otherwise why not: :data:`REFUSED_DELETE_REASON` for a name
+        the gate refuses, or a reason that names the file's own problem."""
         if not self.may_delete(relative_path):
-            return False
-        (self._target_dir / relative_path).unlink()
+            return self.landing_refusal(relative_path) or REFUSED_DELETE_REASON
+        try:
+            (self._target_dir / relative_path).unlink()
+        except OSError as error:
+            return f"it could not be removed ({error.strerror or error})"
         self.remove_empty_folders(relative_path)
-        return True
+        return None
+
+    def delete(self, relative_path: str) -> bool:
+        """Remove one file and any folders it leaves empty. False when refused
+        or when the system would not remove it."""
+        return self.delete_or_explain(relative_path) is None
 
     def remove_empty_folders(self, relative_path: str) -> None:
-        """Remove emptied parent folders inside a tracked root, never the root."""
+        """Remove emptied parent folders inside a tracked root, never the root.
+        A folder the system will not list or remove is left where it is."""
         parent = relative_path.rsplit("/", 1)[0] if "/" in relative_path else ""
         while parent and not is_root(parent, self._roots) and is_under_roots(parent, self._roots):
             folder = self._target_dir / parent
-            if folder.is_symlink() or not folder.is_dir() or any(folder.iterdir()):
+            try:
+                if folder.is_symlink() or not folder.is_dir() or any(folder.iterdir()):
+                    return
+                os.rmdir(folder)
+            except OSError:
                 return
-            os.rmdir(folder)
             parent = parent.rsplit("/", 1)[0] if "/" in parent else ""
 
 
@@ -126,10 +177,13 @@ class RestoreWriter:
             applied.written.append(relative_path)
         deleter = SafeDeleter(plan.target_dir, plan.tracked_roots)
         for relative_path in plan.to_delete:
-            if deleter.delete(relative_path):
+            refusal = deleter.delete_or_explain(relative_path)
+            if refusal is None:
                 applied.deleted.append(relative_path)
-            else:
-                applied.refused_deletes.append(relative_path)
+                continue
+            applied.refused_deletes.append(relative_path)
+            if refusal != REFUSED_DELETE_REASON:
+                applied.refused_delete_reasons[relative_path] = refusal
         return applied
 
 

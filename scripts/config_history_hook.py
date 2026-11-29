@@ -117,6 +117,7 @@ class HookBootstrap:
         """Run the tool's start hook; rebuild an environment that cannot run it."""
         result = self._run_start_hook(python)
         if result.succeeded:
+            self._clear_stale_failure()
             if result.stdout:
                 self._emit(result.stdout)
             return
@@ -125,6 +126,14 @@ class HookBootstrap:
         elif result.interrupted:
             self._log("session-hook start was interrupted (exit code {}), not rebuilding".format(
                 result.returncode))
+
+    def _clear_stale_failure(self) -> None:
+        """The environment for this plugin version runs the start hook, so a
+        failure recorded earlier (a rebuild whose first save was interrupted,
+        say) no longer holds. Clearing it lets the next update show the
+        update notice instead of the failure notice."""
+        if self._status.has_failure():
+            self._status.clear()
 
     def _handle_end(self) -> None:
         """Run the end hook detached: plugin SessionEnd hooks get about 1.5 seconds."""

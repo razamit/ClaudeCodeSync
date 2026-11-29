@@ -40,6 +40,7 @@ def describe_pull(
         "unchanged": len(plan.unchanged),
         "kept_local": 0 if plan.exact else len(plan.only_local),
         "refused_deletes": list(applied.refused_deletes),
+        "refused_delete_reasons": dict(applied.refused_delete_reasons),
         "not_made_executable": list(applied.not_made_executable),
         "left_untouched": dict(plan.left_untouched),
         "backup_dir": str(outcome.backup.path) if outcome.backup else None,

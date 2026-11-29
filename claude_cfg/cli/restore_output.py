@@ -9,7 +9,7 @@ from claude_cfg.cli.file_list_output import print_file_group
 from claude_cfg.cli.mcp_output import print_mcp_plan, print_mcp_pull_result, print_mcp_undo_result
 from claude_cfg.cli.output import console, format_timestamp, print_restore_result, shown
 from claude_cfg.command_wording import CommandWording, wording_for, wording_for_saved_config
-from claude_cfg.program_name import terminal_command_hint
+from claude_cfg.program_name import command_hint, terminal_command_hint
 from claude_cfg.pull_manager import PreparedPull
 from claude_cfg.undo_manager import UndoResult
 
@@ -109,6 +109,11 @@ def print_undo_result(result: UndoResult, wording: Optional[CommandWording] = No
             f"[green]Finished undoing {undone}: "
             "its files were put back earlier, now its MCP servers.[/green]"
         )
+    elif result.not_put_back:
+        console.print(
+            f"[yellow]Partly undid {undone}: "
+            f"{len(result.restored)} file(s) put back, {len(result.removed)} removed.[/yellow]"
+        )
     else:
         console.print(
             f"[green]Undid {undone}: "
@@ -126,7 +131,8 @@ def print_undo_result(result: UndoResult, wording: Optional[CommandWording] = No
         )
     print_undo_leftovers(result, wording)
     print_mcp_undo_result(result.mcp_result)
-    if not result.state_restored and not result.files_already_undone and not result.sync_state_untouched:
+    unfinished = bool(result.not_put_back)
+    if not (result.state_restored or result.files_already_undone or result.sync_state_untouched or unfinished):
         console.print(
             "  [dim]The sync state was left as it is, because a later push or pull "
             "already moved it past this snapshot.[/dim]"
@@ -146,6 +152,12 @@ def print_undo_leftovers(result: UndoResult, wording: CommandWording) -> None:
         console.print(
             f"  [yellow]Still there, undo could not remove these files the "
             f"{wording.restore_verb} added: {shown(', '.join(result.not_removed))}[/yellow]"
+        )
+    if result.not_put_back:
+        console.print(
+            f"  [yellow]Could not put back {shown(', '.join(result.not_put_back))}, so this undo "
+            f"is not finished. {wording.run_word} `{escape(command_hint('undo'))}` again once "
+            "they can be written.[/yellow]"
         )
 
 

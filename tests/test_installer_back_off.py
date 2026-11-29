@@ -174,3 +174,29 @@ def test_an_interrupted_first_save_keeps_a_recorded_failure_count(current_plugin
         return build(args)
     run_main(env, "install", runner=FakeRunner(killed_first_save), clock=clock)
     assert json.loads(Path(paths.status_file).read_text())["failure_count"] == 3
+
+
+def test_a_healthy_start_clears_a_failure_an_interrupted_first_save_kept(current_plugin):
+    """A rebuild that succeeded but whose first save was interrupted kept
+    ``state: failed``; nothing cleared it on later healthy starts, so the
+    next plugin update showed the failure notice instead of the update one."""
+    from config_history_hook import UPDATE_NOTICE
+
+    env, paths = current_plugin
+    clock = FakeClock()
+    run_main(env, "install", runner=FakeRunner(install_responder(paths, "start")), clock=clock)
+    build = fake_install_responder(paths, {})
+
+    def killed_first_save(args):
+        if args[-2:] == ["session-hook", "start"]:
+            return CommandResult(-9, "", "")
+        return build(args)
+    clock.now += 24 * HOUR_SECONDS
+    run_main(env, "install", runner=FakeRunner(killed_first_save), clock=clock)
+    assert json.loads(Path(paths.status_file).read_text())["state"] == "failed"
+    healthy = FakeRunner(lambda args: CommandResult(0, "", ""))
+    run_main(env, "start", runner=healthy, clock=clock)
+    assert not Path(paths.status_file).exists()
+    Path(paths.manifest_file).write_text(json.dumps({"name": "config-history", "version": "9.9.9"}))
+    started = run_main(env, "start", runner=healthy, clock=clock)
+    assert json.loads(started)["systemMessage"] == UPDATE_NOTICE

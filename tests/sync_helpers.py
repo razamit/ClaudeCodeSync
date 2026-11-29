@@ -59,8 +59,10 @@ def build_v3_zip(files: dict[str, str], message: str = "old") -> bytes:
 
 
 def zip_from_an_earlier_build(files: dict[str, str], tracked: list[str]) -> bytes:
-    """A schema v4 snapshot as the released 0.2.0 wrote it: a tracked list,
-    and every entry stored with ``writestr``, so no member has an execute bit."""
+    """A schema v4 snapshot as a development build before 0.3 wrote it: a
+    tracked list, and every entry stored with ``writestr``, so no member has
+    an execute bit. No released build wrote this shape; the released 0.2.0
+    wrote :func:`zip_as_released_0_2_0_wrote_it`."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, mode="w") as archive:
         for relative_path, text in files.items():
@@ -72,6 +74,25 @@ def zip_from_an_earlier_build(files: dict[str, str], tracked: list[str]) -> byte
             "file_hashes": {}, "content_hash": "",
         }
         archive.writestr("manifest.json", json.dumps(manifest))
+    return buffer.getvalue()
+
+
+def zip_as_released_0_2_0_wrote_it(files: dict[str, str]) -> bytes:
+    """A snapshot exactly as the released 0.2.0 wrote it (``git show
+    v0.2.0:claude_cfg/snapshot.py``): schema 3, no tracked list and no
+    hashes in the manifest, every entry compressed and stored with
+    ``writestr``, so no member has an execute bit. Files a reference added
+    sit in ``files`` like any other, with nothing to tell them apart."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for relative_path, text in files.items():
+            archive.writestr(relative_path, text)
+        manifest = {
+            "schema_version": 3, "id": 1, "timestamp": "2026-01-01T00:00:00Z",
+            "message": "saved by 0.2.0", "machine": "old-box", "source_platform": "darwin",
+            "source_home": "${HOME}", "claude_cfg_version": "0.2.0", "files": list(files),
+        }
+        archive.writestr("manifest.json", json.dumps(manifest, indent=2))
     return buffer.getvalue()
 
 

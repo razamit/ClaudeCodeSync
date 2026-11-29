@@ -64,6 +64,9 @@ class BackupManifest:
     written_stable_hashes: Optional[dict] = None
     # The other history a ``--from`` pull read, which never changed the sync state.
     source_folder: Optional[str] = None
+    # Files an undo could not write back. While set, the backup is not
+    # undone, and the next undo tries again (claude_cfg.undo_files).
+    files_not_put_back: Optional[list] = None
 
     @property
     def partial(self) -> bool:
@@ -226,8 +229,19 @@ class BackupManager:
         ``mcp_reverted`` is False."""
         if record.manifest is not None:
             record.manifest.undone_at = utc_now_text()
+            record.manifest.files_not_put_back = None
             if mcp_reverted:
                 record.manifest.mcp_reverted_at = record.manifest.undone_at
+            self.save_manifest(record)
+
+    def mark_unfinished(self, record: BackupRecord, not_put_back: list[str], mcp_reverted: bool) -> None:
+        """Record an undo that could not write back ``not_put_back``. The
+        backup stays not undone, so the next undo tries again, and the MCP
+        servers are marked as put back when this run did that."""
+        if record.manifest is not None:
+            record.manifest.files_not_put_back = list(not_put_back)
+            if mcp_reverted:
+                record.manifest.mcp_reverted_at = utc_now_text()
             self.save_manifest(record)
 
     def mark_mcp_reverted(self, record: BackupRecord) -> None:

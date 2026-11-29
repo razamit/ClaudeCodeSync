@@ -20,7 +20,14 @@ from claude_cfg.restore_member_policy import (
 )
 from claude_cfg.snapshot_contents import SnapshotContents
 from tests.memory_provider import MemoryProvider
-from tests.sync_helpers import push_from_other_machine, store_raw_zip, write_files, zip_from_an_earlier_build
+from claude_cfg.config import DEFAULT_TRACKED
+from tests.sync_helpers import (
+    push_from_other_machine,
+    store_raw_zip,
+    write_files,
+    zip_as_released_0_2_0_wrote_it,
+    zip_from_an_earlier_build,
+)
 
 CFG = {"storage": "local", "tracked": ["settings.json"]}
 
@@ -103,3 +110,21 @@ def test_reasons_tell_a_reference_capture_from_a_file_no_list_names():
 def test_a_snapshot_without_a_tracked_list_uses_the_plain_reason():
     contents = SnapshotContents(manifest={"schema_version": 3}, stored_files={"notes.txt": b"x"})
     assert RestoreMemberPolicy(["settings.json"]).skip_reason("notes.txt", contents) == NOT_LISTED_REASON
+
+
+def test_a_version_saved_by_the_released_0_2_0_restores_what_its_rules_allow():
+    """0.2.0 wrote schema 3 with no tracked list, and it captured referenced
+    files too, so nothing tells its custom folders from reference captures.
+    With this computer's default list, a custom folder or file is held back
+    and scripts, tooling folders and default entries are written."""
+    provider = MemoryProvider()
+    files = {"settings.json": "{}", "notes/todo.txt": "custom folder", "notes.txt": "custom file",
+             "statusline": "#!/bin/sh", "hooks/a.sh": "#!/bin/sh", "keybindings.json": "{}",
+             "themes/x.json": "{}"}
+    store_raw_zip(provider, zip_as_released_0_2_0_wrote_it(files))
+    cfg = {"storage": "local", "tracked": list(DEFAULT_TRACKED)}
+    plan = core.prepare_pull(1, cfg, provider).plan
+    assert plan.left_untouched == {"notes/todo.txt": NOT_LISTED_REASON, "notes.txt": NOT_LISTED_REASON}
+    assert sorted(plan.to_create) == [
+        "hooks/a.sh", "keybindings.json", "settings.json", "statusline", "themes/x.json",
+    ]

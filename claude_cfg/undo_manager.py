@@ -7,9 +7,13 @@ When the pull changed MCP servers, the ``claude mcp`` preflight runs before
 anything is touched, and a failing preflight refuses the whole undo. With
 ``files_only`` the files are put back and the MCP part stays pending in the
 backup, so a later undo from a normal terminal finishes it.
+
+A file that cannot be written back or removed never stops the run (see
+:mod:`claude_cfg.undo_files`). When a saved file could not be written back,
+the backup stays not undone and the sync state is left for the run that
+finishes, so running undo again picks up where this one stopped.
 """
 
-import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -32,8 +36,8 @@ from claude_cfg.program_name import (
     terminal_command_hint,
     uses_slash_commands,
 )
-from claude_cfg.restore_writer import SafeDeleter, write_inside
 from claude_cfg.sync_state import SyncStateStore
+from claude_cfg.undo_files import UndoFileReverter
 from claude_cfg.undo_selection import UndoTargetSelector
 from claude_cfg.volatile_values import stable_values_hash
 
@@ -78,6 +82,9 @@ class UndoResult:
     modes_not_restored: list[str] = field(default_factory=list)
     # Files the pull created that undo could not remove; they are still there.
     not_removed: list[str] = field(default_factory=list)
+    # Saved files undo could not write back. The backup stays not undone,
+    # so the next undo tries them again.
+    not_put_back: list[str] = field(default_factory=list)
 
 
 class UndoManager:
@@ -97,6 +104,7 @@ class UndoManager:
         self._mcp_manager = mcp_manager
         self._wording = wording or wording_for(None)
         self._selector = UndoTargetSelector(backups, self._wording)
+        self._files = UndoFileReverter(target_dir)
 
     def undo(self, force: bool = False, files_only: bool = False, earlier: bool = False) -> UndoResult:
         """Revert the most recent pull, or with ``earlier`` the newest pull
@@ -114,10 +122,10 @@ class UndoManager:
         self._require_same_target(manifest)
         if manifest.mcp_undo_pending:
             return self._finish_mcp_part(record, manifest, files_only)
-        revert_mcp = manifest.has_mcp_changes and not files_only
+        revert_mcp = manifest.has_mcp_changes and not files_only and manifest.mcp_reverted_at is None
         if revert_mcp:
             self._require_mcp_ready()
-        changed = self.changed_since_pull(manifest)
+        changed = self.changed_since_pull(manifest, record)
         if changed and not force:
             raise UndoConflictError(
                 f"These files changed after the {self._wording.restore_verb}, so undo "
@@ -126,14 +134,26 @@ class UndoManager:
             )
         result = self._new_result(record, manifest)
         result.overridden_changes = changed
-        self._put_back_saved_files(record, manifest, result)
-        self._remove_created_files(manifest, result)
+        self._files.put_back(record, manifest, result)
+        self._files.remove_created(manifest, result)
         if revert_mcp:
             self._revert_mcp_servers(manifest, result)
-        result.state_restored = self._restore_state_if_current(manifest)
-        result.mcp_left_pending = manifest.has_mcp_changes and not revert_mcp
-        self._backups.mark_undone(record, mcp_reverted=not result.mcp_left_pending)
+        self._record_outcome(record, manifest, result, revert_mcp)
         return result
+
+    def _record_outcome(
+        self, record: BackupRecord, manifest: BackupManifest, result: UndoResult, reverted_mcp: bool
+    ) -> None:
+        """Mark the backup undone and put the sync state back, or, when a
+        saved file could not be written, keep the backup for a retry and
+        leave the sync state for the run that finishes."""
+        mcp_done = not manifest.has_mcp_changes or reverted_mcp or manifest.mcp_reverted_at is not None
+        result.mcp_left_pending = not mcp_done
+        if result.not_put_back:
+            self._backups.mark_unfinished(record, result.not_put_back, mcp_reverted=reverted_mcp)
+            return
+        result.state_restored = self._restore_state_if_current(manifest)
+        self._backups.mark_undone(record, mcp_reverted=mcp_done)
 
     def _finish_mcp_part(
         self, record: BackupRecord, manifest: BackupManifest, files_only: bool
@@ -200,13 +220,17 @@ class UndoManager:
         self._state_store.restore(manifest.previous_state)
         return True
 
-    def changed_since_pull(self, manifest: BackupManifest) -> list[str]:
+    def changed_since_pull(
+        self, manifest: BackupManifest, record: Optional[BackupRecord] = None
+    ) -> list[str]:
         """Files whose current bytes are not what the pull left behind.
 
         A file whose bytes differ only in values Claude Code rewrites by
         itself (a marketplace's ``lastUpdated`` after a restart) counts as
         unchanged when the backup recorded its stable-values hash. Older
-        backups have none, so only the bytes decide there.
+        backups have none, so only the bytes decide there. When an earlier
+        undo of this ``record`` could not finish, a file it already put back
+        or removed is as it was before the pull, which is not a change.
         """
         changed = [
             relative_path
@@ -216,6 +240,10 @@ class UndoManager:
             and not self._only_volatile_values_changed(manifest, relative_path)
         ]
         changed += [p for p in manifest.deleted if (self._target_dir / p).exists()]
+        if record is not None and manifest.files_not_put_back is not None:
+            changed = [
+                p for p in changed if not self._files.is_back_as_before(record, manifest, p)
+            ]
         return sorted(changed)
 
     def _only_volatile_values_changed(self, manifest: BackupManifest, relative_path: str) -> bool:
@@ -238,44 +266,7 @@ class UndoManager:
             )
         return record.manifest
 
-    def _put_back_saved_files(
-        self, record: BackupRecord, manifest: BackupManifest, result: UndoResult
-    ) -> None:
-        base = self._target_dir.resolve()
-        for relative_path in manifest.overwritten + manifest.deleted:
-            saved = record.files_dir / relative_path
-            if saved.is_file():
-                write_inside(self._target_dir, base, relative_path, saved.read_bytes())
-                if not _copy_mode(saved, self._target_dir / relative_path):
-                    result.modes_not_restored.append(relative_path)
-                result.restored.append(relative_path)
-
     def _revert_mcp_servers(self, manifest: BackupManifest, result: UndoResult) -> None:
         record = manifest.mcp_record
         if record is not None and self._mcp_manager is not None:
             result.mcp_result = self._mcp_manager.revert(record)
-
-    def _remove_created_files(self, manifest: BackupManifest, result: UndoResult) -> None:
-        # The created files themselves count as roots here, so a file a pull
-        # added outside the recorded roots (older snapshots) can still go.
-        deleter = SafeDeleter(self._target_dir, manifest.tracked_roots + manifest.created)
-        for relative_path in manifest.created:
-            if deleter.delete(relative_path):
-                result.removed.append(relative_path)
-            elif _still_there(self._target_dir / relative_path):
-                result.not_removed.append(relative_path)
-
-
-def _copy_mode(source: Path, destination: Path) -> bool:
-    """Give ``destination`` the permission bits of ``source``. False when the
-    file system refused (some network and FUSE mounts do); the bytes are
-    already back either way, so undo carries on and reports the file."""
-    try:
-        shutil.copymode(source, destination)
-    except OSError:
-        return False
-    return True
-
-
-def _still_there(path: Path) -> bool:
-    return path.exists() or path.is_symlink()

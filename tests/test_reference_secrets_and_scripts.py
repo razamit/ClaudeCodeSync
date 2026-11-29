@@ -5,8 +5,9 @@ The reviewer's scenarios: a hook command ``. ~/.claude/hooks/.env; jq ...
 >> ~/.claude/hooks/bash-command-log.txt`` put the secrets file and the
 command log into every version, since any file under ``hooks/`` passed. On
 a mount where every file is executable, the execute bit let any referenced
-file through. And a version from the released 0.2.0 stores no execute bit,
-so an extensionless status line script was held back on restore.
+file through. And versions saved by the released 0.2.0 and by later
+development builds store no execute bit, so an extensionless status line
+script was held back on restore.
 """
 
 import json
@@ -119,7 +120,7 @@ def test_one_definition_of_a_script(name, first_bytes, expected):
     assert is_script(name, first_bytes) is expected
 
 
-def test_an_extensionless_script_from_a_released_build_is_restored():
+def test_an_extensionless_script_from_a_development_build_is_restored():
     provider = MemoryProvider()
     files = {"settings.json": '{"statusLine": {"command": "~/.claude/statusline"}}',
              "statusline": "#!/bin/sh\necho hi", "statusline-notes": "plain text"}

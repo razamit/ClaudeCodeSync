@@ -149,6 +149,8 @@ def _print_backup_lines(result: dict, wording: CommandWording) -> None:
             f"  [yellow]Skipped deleting {len(result['refused_deletes'])} file(s) that are "
             "excluded, outside the tracked folders, or behind a symlink.[/yellow]"
         )
+    for relative_path, reason in (result.get("refused_delete_reasons") or {}).items():
+        console.print(f"  [yellow]Did not delete {shown(relative_path)}, {shown(reason)}.[/yellow]")
     if result.get("backup_dir"):
         console.print(
             f"  [dim]Replaced files backed up to {escape(result['backup_dir'])}. "

@@ -6,7 +6,7 @@ status-line scripts, or a template CLAUDE.md points at, travel with the
 config however they are spelled (``~/.claude``, ``${CLAUDE_HOME}`` or an
 absolute path, with either separator).
 
-Three rules keep a reference from capturing what it should not:
+These rules keep a reference from capturing what it should not:
 
 * Text inside the ``permissions`` section of a Claude settings file is never
   a source of references. A path named in an allow, deny or ask rule is being
@@ -20,9 +20,12 @@ Three rules keep a reference from capturing what it should not:
   logs, machine state, secrets (``.env`` files, ``.pem`` and ``.key``
   files), or anything the exclusion filter already excludes. The deny list
   wins over the allow list.
-* A path a command writes its output to (right after ``>``, ``>>`` or
-  ``tee``) is not a reference, so a hook's own log of every shell command
-  is not captured even inside ``hooks/``.
+* In a settings file, a path a command writes its output to (right after
+  ``>``, ``>>``, ``>|``, ``&>`` or ``tee`` and its options) is not a
+  reference, so a hook's own log of every shell command is not captured
+  even inside ``hooks/``. Only settings files hold commands; in Markdown
+  and other files a ``>`` is a quote, an arrow or a tag, so it decides
+  nothing there.
 
 A referenced symlink is judged by its own name and by the file it resolves
 to, and both must pass. A tracked root can still name any file on purpose.
@@ -46,14 +49,22 @@ _SEPARATORS = r"[/\\]+"
 # Settings files whose ``permissions`` section is not scanned for references.
 SETTINGS_FILE_NAMES = frozenset({"settings.json", "settings.local.json"})
 PERMISSIONS_KEY = "permissions"
-# The first bytes of a file that runs through an interpreter line.
+# The first bytes of a file that runs through an interpreter line, which
+# may follow a UTF-8 byte order mark.
 SHEBANG = b"#!"
-# Text right before a reference that makes it the target of an output
-# redirection: ``>``, ``>>`` or ``tee`` (with an optional ``-a``), then an
-# optional opening quote, escaped the way JSON escapes it or not.
-_OUTPUT_TARGET_BEFORE = re.compile(r"""(?:>|\btee(?:\s+-a)?)\s*(?:\\?["'])?$""")
+UTF8_BYTE_ORDER_MARK = b"\xef\xbb\xbf"
+# Text right before a reference in a settings file that makes it the target
+# of an output redirection, then an optional opening quote, escaped the way
+# JSON escapes it or not: ``>``, ``>>``, ``>|``, ``>&``, ``&>`` or ``&>>``
+# (and ``2>``), or ``tee`` with any options and earlier file arguments
+# (``tee -a``, ``tee --append --``, ``tee one.log``). Shell variables are not
+# followed. ``> >(script)`` runs the script, so it does not count.
+_SHELL_WORD = r"""(?:\\?["'][^"'\\]*\\?["']|[^\s;|&<>()`'"\\]+)"""
+_OUTPUT_TARGET_BEFORE = re.compile(
+    r"(?:>[|&]?|(?<![\w.-])tee(?:\s+" + _SHELL_WORD + r")*)" + r"""\s*(?:\\?["'])?$"""
+)
 # How far back to look for a redirection before a reference.
-_OUTPUT_TARGET_LOOKBACK = 32
+_OUTPUT_TARGET_LOOKBACK = 256
 
 
 @dataclass(frozen=True)
@@ -79,7 +90,8 @@ class ReferenceRules:
 REFERENCE_RULES = ReferenceRules(
     script_extensions=frozenset({
         ".sh", ".bash", ".zsh", ".fish", ".py", ".js", ".mjs", ".cjs", ".ts", ".rb",
-        ".pl", ".php", ".ps1", ".bat", ".cmd",
+        ".pl", ".php", ".ps1", ".psm1", ".bat", ".cmd", ".lua", ".awk", ".ksh", ".csh", ".nu",
+        ".tsx", ".jsx", ".applescript",
     }),
     document_extensions=frozenset({".md"}),
     allowed_top_folders=frozenset({"hooks", "scripts", "bin"}),
@@ -116,11 +128,13 @@ def is_denied_for_reference(relative_path: str, windows: Optional[bool] = None) 
 
 
 def is_script(relative_path: str, first_bytes: bytes) -> bool:
-    """True for a file with a known script extension, or one whose first two
-    bytes are ``#!``. Save and restore both use this one definition; the
-    execute bit is not part of it."""
+    """True for a file with a known script extension, or one that starts
+    with ``#!``, directly or after a UTF-8 byte order mark. Save and restore
+    both use this one definition; the execute bit is not part of it."""
     extension = os.path.splitext(path_identity(relative_path).split("/")[-1])[1]
-    return extension in REFERENCE_RULES.script_extensions or first_bytes.startswith(SHEBANG)
+    return extension in REFERENCE_RULES.script_extensions or first_bytes.startswith(
+        (SHEBANG, UTF8_BYTE_ORDER_MARK + SHEBANG)
+    )
 
 
 def is_allowed_for_reference(
@@ -149,20 +163,22 @@ def may_add_by_reference(
 
 
 def first_bytes_of(path: Path) -> bytes:
-    """The first two bytes of a file (after symlinks), or none when it
-    cannot be read."""
+    """The first bytes of a file (after symlinks), enough for a ``#!`` after
+    a byte order mark, or none when it cannot be read."""
     try:
         with open(path, "rb") as handle:
-            return handle.read(len(SHEBANG))
+            return handle.read(len(UTF8_BYTE_ORDER_MARK + SHEBANG))
     except OSError:
         return b""
 
 
 def is_output_target(text: str, reference_start: int) -> bool:
     """True when the reference starting at ``reference_start`` is where a
-    command writes its output (``>> ~/.claude/log.txt``, ``| tee -a ...``)."""
-    before = text[max(0, reference_start - _OUTPUT_TARGET_LOOKBACK):reference_start]
-    return _OUTPUT_TARGET_BEFORE.search(before) is not None
+    command writes its output (``>> ~/.claude/log.txt``, ``| tee -a ...``).
+    Meant for the commands in a settings file; in prose a ``>`` is not a
+    redirection (see :func:`_references_in`)."""
+    window_start = max(0, reference_start - _OUTPUT_TARGET_LOOKBACK)
+    return _OUTPUT_TARGET_BEFORE.search(text, window_start, reference_start) is not None
 
 
 def _any_separator_pattern(path_text: str) -> str:
@@ -207,9 +223,10 @@ def _references_in(path: Path, claude_dir: Path) -> set[str]:
     if text is None:
         return set()
     base = claude_dir.resolve()
+    skips_output_targets = is_settings_file(path)
     found: set[str] = set()
     for match in _reference_pattern(claude_dir).finditer(text):
-        if is_output_target(text, match.start()):
+        if skips_output_targets and is_output_target(text, match.start()):
             continue
         added = _addable_reference(claude_dir, base, _relative_reference(match.group(1)))
         if added is not None:
@@ -242,6 +259,12 @@ def _addable_reference(claude_dir: Path, base: Path, named: str) -> Optional[str
     return resolved_relative if both_pass else None
 
 
+def is_settings_file(path: Path) -> bool:
+    """True for a Claude settings file, whose text holds the hook and
+    status-line commands."""
+    return path_identity(path.name) in SETTINGS_FILE_NAMES
+
+
 def _scannable_text(path: Path) -> Optional[str]:
     """The text to look for references in, or None when it cannot be read.
 
@@ -257,7 +280,7 @@ def _scannable_text(path: Path) -> Optional[str]:
         text = path.read_text(encoding="utf-8-sig", errors="ignore")
     except OSError:
         return None
-    if path_identity(path.name) not in SETTINGS_FILE_NAMES:
+    if not is_settings_file(path):
         return text
     try:
         settings = json.loads(text)
