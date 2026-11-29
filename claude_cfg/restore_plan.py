@@ -12,7 +12,7 @@ local extra, and keep its on-disk spelling when it is overwritten.
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from claude_cfg import path_matching
 from claude_cfg.content_transform import PathTokenTransform
@@ -22,6 +22,11 @@ from claude_cfg.restore_selection import RestoreSelection
 from claude_cfg.snapshot_contents import SnapshotContents
 from claude_cfg.target_folder import TargetFolderInspector
 from claude_cfg.tracked_files import list_tracked_files, safe_roots
+from claude_cfg.volatile_values import same_apart_from_volatile_values
+
+# Decides whether two copies of one file (path, first bytes, second bytes)
+# differ only in values Claude Code rewrites by itself.
+VolatileValuesCheck = Callable[[str, bytes, bytes], bool]
 
 CASE_DUPLICATE_REASON = (
     "left untouched, the snapshot has another file whose name differs only in case, "
@@ -75,10 +80,14 @@ class RestorePlanner:
     """Compares a snapshot with a folder on disk."""
 
     def __init__(
-        self, transform: PathTokenTransform, case_probe: Optional[CaseProbe] = None
+        self,
+        transform: PathTokenTransform,
+        case_probe: Optional[CaseProbe] = None,
+        volatile_values_check: Optional[VolatileValuesCheck] = None,
     ) -> None:
         self._transform = transform
         self._case_probe = case_probe or path_matching.folder_ignores_case
+        self._volatile_values_check = volatile_values_check or same_apart_from_volatile_values
 
     def plan(
         self,
@@ -174,11 +183,19 @@ class RestorePlanner:
         """Equal as written on this machine, or equal once both are tokenized.
 
         The second check covers a file that only differs by home path or by
-        JSON formatting the tokenizer normalizes.
+        JSON formatting the tokenizer normalizes. Each pair also counts as
+        equal when it differs only in values Claude Code rewrites by itself,
+        such as a marketplace's ``lastUpdated`` (see
+        :mod:`claude_cfg.volatile_values`).
         """
         if local_content == native:
             return True
-        return self._transform.to_stored(relative_path, local_content) == stored
+        tokenized_local = self._transform.to_stored(relative_path, local_content)
+        if tokenized_local == stored:
+            return True
+        return self._volatile_values_check(
+            relative_path, local_content, native
+        ) or self._volatile_values_check(relative_path, tokenized_local, stored)
 
     @staticmethod
     def _only_local(

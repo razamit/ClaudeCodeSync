@@ -5,6 +5,8 @@ change to them alone is not worth a version: it never triggers an automatic
 save or a "changes not saved" notice, and they are left out of the file list
 in notices and auto-save messages. ``known_marketplaces.json`` is one: its
 ``lastUpdated`` field changes whenever Claude Code refreshes a marketplace.
+A restore leaves such a file alone when it differs from the version only in
+those values, see :mod:`claude_cfg.volatile_values`.
 """
 
 from typing import Iterable, List

@@ -68,6 +68,8 @@ There is one thing to remember: type `/config-history:restore`, with nothing aft
 5. Restart Claude Code so the restored settings load.
 6. If it was a mistake, type `/config-history:undo` and restart again. Claude Code asks for permission before the undo runs, since it changes files.
 
+Every question along the way also offers "Cancel, restore nothing", which stops there with nothing changed.
+
 You can also ask Claude in plain words, such as "what changed in my settings since yesterday?" or "my statusline stopped working, what changed?". Claude can answer from the saved versions on its own, through the `history` skill, which only reads the history and can save a new version when you ask it to. It never restores anything: for that it points you to `/config-history:restore`.
 
 The plugin has three skills:
@@ -174,7 +176,7 @@ These are skipped even inside a tracked folder, and are never listed, compared o
 - everything under `plugins/` except `plugins/installed_plugins.json` and `plugins/known_marketplaces.json`: caches, marketplace clones, the catalog and blocklist files, `plugins/store/` and each plugin's data folder under `plugins/data/`
 - `skills/synced/` and `skills/.trash/`
 
-Claude Code rewrites `plugins/known_marketplaces.json` on its own when it refreshes a marketplace. It is still captured, and `status` lists it, but a change to it alone does not trigger an automatic save or a "changes not saved" notice.
+Claude Code rewrites `plugins/known_marketplaces.json` on its own when it refreshes a marketplace. It is still captured, and `status` lists it, but a change to it alone does not trigger an automatic save or a "changes not saved" notice. A restore, its preview and `diff` treat it as matching when only its `lastUpdated` values differ, so it is not listed and not overwritten; a real change, such as a marketplace added or removed, is restored as usual.
 
 Credentials never sync. After restoring a snapshot taken on another machine, run `claude` and sign in again; the restore summary reminds you.
 

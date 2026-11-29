@@ -244,6 +244,36 @@ def test_restore_skill_confirms_in_the_conversation_before_restoring():
     assert body.index("Restore this version now?") < body.index("Everything: `config-history restore")
 
 
+CANCEL_CHOICE = '"Cancel, restore nothing"'
+# The start of every question the restore skill asks, in order.
+RESTORE_QUESTIONS = [
+    "ask which one they want",
+    "ask whether to restore everything or only some of the files",
+    'Ask: "Restore this version now?"',
+    "ask the user to confirm that list",
+]
+
+
+def test_restore_skill_offers_a_cancel_choice_on_every_question():
+    """Picking it ends the flow with nothing changed, before any restore runs."""
+    body = skill_body("restore")
+    assert (
+        'Every question you ask in these steps offers "Cancel, restore nothing" as its last '
+        "choice: which version, which files, the final confirmation, and the "
+        "files `--exact` would delete. If the user picks it, say that nothing was changed "
+        "and stop." in body
+    )
+    for question in RESTORE_QUESTIONS:
+        start = body.index(question)
+        assert CANCEL_CHOICE in body[start:start + 200], question
+    confirmation = body.index('Ask: "Restore this version now?"')
+    cancel_on_confirmation = body.index(CANCEL_CHOICE, confirmation)
+    assert cancel_on_confirmation < body.index("Everything: `config-history restore")
+    exact_question = body.index("ask the user to confirm that list")
+    assert body.index(CANCEL_CHOICE, exact_question) < body.index("--exact --yes")
+    assert body.count("say that nothing was changed and stop") >= 4
+
+
 def test_restore_skill_only_pre_approves_a_dry_run_with_the_flag_first():
     """``--dry-run`` comes first, so no ``--only`` value can swallow it."""
     tools = parse_frontmatter(SKILLS_DIR / "restore" / "SKILL.md")["allowed-tools"]
