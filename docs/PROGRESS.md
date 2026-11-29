@@ -6,6 +6,124 @@ files touched, cross-refs to decisions and tickets. Never rewrite old entries.
 
 ---
 
+**2026-11-29: Plugin installed on the owner's machine from this checkout; first version saved; setup notice seen on screen in an interactive session (install + check, no code change, no spend). 🟡 PARTIAL**
+Follows the two entries below. After the rename the owner asked how to
+"initialize" the plugin (there is no such step) and pasted the first install
+command into the chat; Claude ran it and also the second one, which the owner
+had not typed, and said so with the undo command. `claude plugin marketplace
+add /Users/amitraz/Projects/Utilities/claude-cfg` printed `Successfully added
+marketplace: config-history (declared in user settings)`, and the `razamit`
+marketplace still reads `GitHub (razamit/PromotionVideoEngine)`. `claude
+plugin install config-history@config-history` printed `Successfully installed
+plugin`, and `claude plugin list` shows it `enabled`, version 0.3.0, read from
+this folder, with `cartoon-shorts@razamit` still `enabled`. The owner then
+started a new interactive session and pasted what it showed:
+`SessionStart:startup says: config-history is setting up for first use (about
+a minute). Your config history starts when it finishes.` That is the first
+time a notice from this plugin was seen on screen in an interactive session.
+On disk afterwards: `~/.claude/plugins/data/config-history-config-history/`
+holds `install-marker.json` and `install.log`, whose last line is
+`[2026-11-29 21:22:33] install finished`; `~/.claude-cfg/history/` exists;
+`config-history history` lists `1 ... (today 21:22) ... first version`; and
+`config-history status` says `Local changes: none.` Still not seen in an
+interactive session, which is why this is partial: the change notice at a
+start that finds a change, the save at session end, the guided restore and
+undo. A verifier (Opus 5.5) is checking the last three in headless sessions
+against a scratch config, and a reviewer (Fable 5.2) is reading the fix passes
+that were never independently reviewed; neither had reported when this entry
+was written. Ticket updated:
+`docs/tickets/plugin-not-tried-in-an-interactive-session.md`. Also removed an
+empty, untracked folder named `'` from the repository root. Files:
+`docs/PROGRESS.md`, that ticket.
+
+**2026-11-29: Marketplace renamed from `razamit` to `config-history`, after a scratch test showed the shared name replaces the cartoon-shorts marketplace (manifest + docs + tests, no spend). ✅ DONE [unreleased]**
+Follows the entry below. The owner asked why a shared marketplace name is a
+problem when "all my plugins use the same marketplace name". They do not: on
+the owner's machine `cast2skill` and `audio-transcriber` each use a
+marketplace named after the plugin, and only cartoon-shorts uses `razamit`
+(from `razamit/PromotionVideoEngine`). The collision was then tried in a
+scratch `CLAUDE_CONFIG_DIR` on Claude Code 2.1.332, with both marketplaces
+added as folders (deleted afterwards; the real config was checked after and
+still shows `cartoon-shorts@razamit ... enabled`). The second
+`marketplace add` was accepted and replaced the first (`Marketplace 'razamit'
+was already added from ... and now points at ...`); `claude plugin list` then
+showed `cartoon-shorts@razamit ... failed to load, Error: Plugin
+cartoon-shorts not found in marketplace razamit`, and a fresh install of it
+failed with the same error. The owner chose to name this marketplace
+`config-history` (decision row 21, which supersedes the marketplace-name part
+of row 16). Changed: the `name` in `.claude-plugin/marketplace.json`; the
+install and uninstall lines in `README.md` (now
+`config-history@config-history` and `marketplace remove config-history`); the
+install line of the existing plugin bullet in `CHANGELOG.md` (no new bullet:
+the plugin is unreleased and that bullet already announces it); the name
+assertion in `tests/test_plugin_manifest.py`; and the sample data folder name
+in `tests/test_plugins_folder.py`, which follows `<plugin>-<marketplace>`.
+The tool's code does not depend on the marketplace name. Proof:
+`.venv/bin/python -m pytest -q` ends `627 passed in 20.69s`;
+`git grep -n "@razamit" -- . ':!docs'` prints nothing. Honest limits: the
+renamed marketplace was not itself added and installed in a scratch folder
+after the rename (the test before the rename showed the plugin installs and
+loads from this checkout); `marketplace add razamit/config-history` from
+GitHub still cannot work until PR 8 is merged
+(`docs/tickets/install-command-names-a-repo-that-does-not-exist-yet.md`,
+unchanged). Closed:
+`docs/tickets/marketplace-name-razamit-is-already-used-by-the-cartoon-shorts-marketplace.md`.
+Release line unchanged: carriers at 0.3.0, latest tag `v0.2.0`. Files: the
+five named above, `docs/DECISIONS.md`, `docs/PROGRESS.md`, the ticket.
+
+**2026-11-29: Checked whether the plugin is installed on the owner's machine (it is not) and replayed its hooks in a scratch sandbox (check only, no code change, no spend). ✅ DONE**
+The owner asked whether "this" is installed and working, and whether a change
+to `settings.json` pops a notice. Installed: no. `claude plugin list` has no
+`config-history` entry, `~/.claude/settings.json` has no hook or
+`enabledPlugins` line for it, neither `claude-cfg` nor `config-history` is on
+PATH, and `~/.claude-cfg` holds only a `config.json` and two backup folders
+from 2026-06-09, with no `history/`. So nothing is recording the owner's real
+config today. Working: yes, in a sandbox. The real launcher
+(`scripts/config-history-hook.sh`) was run by hand with `CLAUDE_PLUGIN_ROOT`
+at this checkout and `CLAUDE_PLUGIN_DATA`, `CLAUDE_CFG_HOME` and
+`CLAUDE_CONFIG_DIR` in the session scratchpad (deleted afterwards). First
+start printed `config-history is setting up for first use (about a minute)`,
+the background build installed `claude-cfg-0.3.0` with `typer-0.23.2` and
+ended `install finished`, and version 1 (`first version`) was saved. Then:
+start with nothing changed printed nothing; `settings.json` changed, then
+`end`, printed nothing and saved version 2; the next start printed nothing;
+`settings.json` changed between sessions, then start, printed
+`{"systemMessage": "config-history: saved version 3 (1 file changed:
+settings.json). To go back, type /config-history:restore"}`. So the notice
+appears only when a session start finds a change. A change made during a
+session is saved silently at session end and is never announced. Honest
+limits: this was the hook run from a shell, not Claude Code loading the
+plugin, so the on-screen look of the notice and the real SessionEnd timing
+are still unseen
+(`docs/tickets/plugin-not-tried-in-an-interactive-session.md`, unchanged).
+Found on the way: the marketplace name `razamit` is already registered on
+this machine for `razamit/PromotionVideoEngine` (cartoon-shorts), so the
+README's install lines meet a marketplace of the same name; what Claude Code
+does then was not tried. New ticket:
+`docs/tickets/marketplace-name-razamit-is-already-used-by-the-cartoon-shorts-marketplace.md`.
+Second sandbox run, with a copy of the owner's `~/.claude-cfg/config.json`
+from 2026-06-09 (`"storage": "local"`, path in Google Drive, no `autosave`
+section) and a copy of that Drive folder: the plugin saved nothing at start
+or end, and every start printed two lines, `config-history: no version of
+your settings is saved yet. Save one with: /config-history:history save` and
+`config-history: version 2 from Amit_Lenovo_2 (2026-06-09 19:30 UTC) is newer
+than this machine's last sync. Run /config-history:restore to get it.` That
+is the documented behaviour for a 0.2 config (README, "What `init` changes"
+and upgrade note 4: a saved 0.2 config is not the automatic local history, so
+auto-save stays off), so no ticket. It does mean that on this machine the
+plugin records nothing until that file is moved aside or auto-save is turned
+on, and it would keep pointing at a restore of a June snapshot taken on
+another computer. The owner chose to try the plugin in one session with
+`claude --plugin-dir` and to keep the notice behaviour as it is. On the
+owner's choice the June file was renamed to
+`~/.claude-cfg/config.json.june-2026` (renaming it back undoes it; the Drive
+folder was not touched), so the test session starts from the automatic local
+history. The test session itself has not been run yet.
+Also seen, not filed: this checkout's `.venv` has a dead interpreter path
+(`/Users/amitraz/Projects/claude-cfg/.venv/bin/python`, from before the
+folder moved under `Utilities/`); it is untracked and local. Files:
+`docs/PROGRESS.md`, the new ticket.
+
 **2026-11-25: CI green on all 15 jobs for the first time; two real bugs found by the first run on Windows (code + tests + CI config, no spend). ✅ DONE [unreleased]**
 Continues the entry below, which ended with the result unknown. After the
 workflow fix, run 45671706290 ran the tests everywhere and was red on every

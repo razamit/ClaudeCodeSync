@@ -26,7 +26,7 @@ from claude_cfg.volatile_paths import is_volatile, without_volatile
 from tests.sync_helpers import write_files
 
 ALLOWLISTED = ["plugins/installed_plugins.json", "plugins/known_marketplaces.json"]
-PLUGIN_DATA = "plugins/data/config-history-razamit"
+PLUGIN_DATA = "plugins/data/config-history-config-history"
 MANAGED_FILES = {
     f"{PLUGIN_DATA}/venv-1/bin/python": "binary",
     f"{PLUGIN_DATA}/venv-1/lib/python3.12/site-packages/claude_cfg/__init__.py": "x",

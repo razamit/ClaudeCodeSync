@@ -12,7 +12,7 @@ This section will be released as 0.3.0.
 ### Added
 - The `config-history` Claude Code plugin (version 0.3.0). Install it with
   `claude plugin marketplace add razamit/config-history` and
-  `claude plugin install config-history@razamit`. It needs no setup: on the
+  `claude plugin install config-history@config-history`. It needs no setup: on the
   first session it builds a private Python environment in the plugin's data
   folder, in the background, using the Python already on the machine
   (3.9 or later), and shows one line. Nothing is added to the global Python

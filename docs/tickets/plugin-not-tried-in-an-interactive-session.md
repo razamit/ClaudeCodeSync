@@ -2,6 +2,17 @@
 
 Status: OPEN · Priority: HIGH · Type: verification gap · Cost: none
 
+> Update 2026-11-29: the plugin is installed on the owner's machine
+> (`config-history@config-history`, from a folder marketplace at this
+> checkout), and the owner started an interactive session with it. Seen on
+> screen there: `SessionStart:startup says: config-history is setting up for
+> first use (about a minute). Your config history starts when it finishes.`
+> The build finished (`install finished` at 21:22:33) and version 1 was saved
+> to `~/.claude-cfg/history`. Still unseen in an interactive session: the
+> change notice, the save at session end, the guided restore and
+> `/config-history:undo`. See the progress entry of 2026-11-29 (plugin
+> installed).
+
 > Update 2026-11-25, easy-flow work (decision row 15): the plugin now has
 > three skills, not the six listed under Evidence, and two more behaviors are
 > unverified in any real session, headless or interactive. First, the guided

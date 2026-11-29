@@ -63,7 +63,7 @@ def test_only_manifest_and_marketplace_live_in_claude_plugin_dir():
 
 def test_marketplace_lists_the_plugin_at_repo_root():
     marketplace = load_json(MARKETPLACE_FILE)
-    assert marketplace["name"] == "razamit"
+    assert marketplace["name"] == "config-history"
     assert marketplace["owner"]["name"].strip()
     assert len(marketplace["plugins"]) == 1
     entry = marketplace["plugins"][0]

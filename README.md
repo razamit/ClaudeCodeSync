@@ -24,10 +24,10 @@ The `config-history` plugin fixes that. It saves a new version of your config wh
 
 ```bash
 claude plugin marketplace add razamit/config-history
-claude plugin install config-history@razamit
+claude plugin install config-history@config-history
 ```
 
-Inside a Claude Code session, the same two steps are `/plugin marketplace add razamit/config-history` and `/plugin install config-history@razamit`.
+Inside a Claude Code session, the same two steps are `/plugin marketplace add razamit/config-history` and `/plugin install config-history@config-history`.
 
 **Requirement:** Python 3.9 or later on your machine. macOS ships 3.9, so a Mac needs nothing extra. If the plugin finds no suitable Python, it shows a notice at session start and stays inactive.
 
@@ -132,7 +132,7 @@ With auto-save off, nothing is saved at session end, and the start hook shows a 
 
 ### Uninstall
 
-1. Uninstall the plugin from `/plugin`, or run `claude plugin uninstall config-history@razamit`. To remove the marketplace entry too, run `claude plugin marketplace remove razamit`.
+1. Uninstall the plugin from `/plugin`, or run `claude plugin uninstall config-history@config-history`. To remove the marketplace entry too, run `claude plugin marketplace remove config-history`.
 2. Delete `~/.claude-cfg/history/` to remove the saved versions. If you do not use the `claude-cfg` CLI, delete the whole `~/.claude-cfg/` folder instead. It also holds the config, the sync state, restore backups and the `plugin-python` file.
 3. Delete the plugin's data folder if it is still there after the uninstall. It holds the private environment. It is normally under `~/.claude/plugins/data/`.
 
