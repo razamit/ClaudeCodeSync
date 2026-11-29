@@ -82,7 +82,9 @@ def print_scan(folder: Path, histories: List[FoundHistory]) -> None:
         console.print(f"    [dim]{shown(found.path)}[/dim]")
 
 
-def _copy_lines(report: Optional[CopyReport], previous: Optional[Path]) -> List[str]:
+def _copy_lines(report: Optional[CopyReport], previous: Optional[Path], not_copied_from: Optional[Path]) -> List[str]:
+    if not_copied_from is not None:
+        return [f"The versions in {shown(not_copied_from)} were not copied. They stay in that folder, unchanged."]
     if report is None:
         return ["Nothing was copied: the versions on that backend stay where they are."]
     lines = [f"Copied {report.copied} version(s)." if report.copied else "There were no versions to copy."]
@@ -123,6 +125,7 @@ def print_switch_result(result: FolderSwitchResult, heading: str) -> None:
     console.print(f"[green]{heading}: {shown(result.history_path)}[/green]")
     if result.replaced_backend:
         console.print(f"  Replaced the backend set up with `claude-cfg init` (storage: {shown(result.replaced_backend)}).")
-    for line in _copy_lines(result.copy, result.previous_history_path) + _key_lines(result):
+    copy_lines = _copy_lines(result.copy, result.previous_history_path, result.not_copied_from)
+    for line in copy_lines + _key_lines(result):
         console.print(f"  {line}")
     console.print(f"  Automatic saving is {'on' if result.autosave_on else 'off'}.")

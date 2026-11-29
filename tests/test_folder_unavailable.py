@@ -1,6 +1,7 @@
 """G1: a chosen history folder that is not there at save time (sync app not
 running, disk unplugged) is never created, nothing is written, the start hook
-says so once a day in one line, and the end hook stays silent."""
+says so once a day in one line, and the end hook stays silent. Going back
+to the default folder then needs ``--no-copy``, and the error says so."""
 
 import json
 import shutil
@@ -13,7 +14,7 @@ from claude_cfg.autosave_setup import build_autosave_manager
 from claude_cfg.cli import app, output, session_hook_commands
 from claude_cfg.daily_notice import DailyNoticeGate
 from claude_cfg.default_history import load_or_create_config
-from claude_cfg.paths import claude_dir, computer_id_file, folder_notice_file
+from claude_cfg.paths import claude_dir, computer_id_file, config_file, folder_notice_file, history_dir
 from claude_cfg.program_name import PROGRAM_NAME_ENV
 from tests.sync_helpers import read_tree, write_files
 
@@ -107,6 +108,58 @@ def test_manual_save_to_a_missing_folder_is_a_clear_error(chosen):
     assert result.exit_code == 1
     assert "not available" in result.output
     assert not chosen.parent.exists()
+
+
+def _computer_folder(drive):
+    return drive / computer_id_file().read_text().strip()
+
+
+@pytest.mark.parametrize("lose", ["whole folder", "computer subfolder"])
+def test_going_back_to_the_default_names_no_copy_when_the_folder_is_missing(chosen, lose):
+    missing = chosen.parent if lose == "whole folder" else _computer_folder(chosen)
+    shutil.rmtree(missing)
+    config_before = config_file().read_bytes()
+    result = runner.invoke(app, ["folder", "use-default"])
+    assert result.exit_code == 1
+    text = " ".join(result.output.split())
+    assert str(chosen) in text and "--no-copy" in text and "Nothing was changed" in text
+    assert config_file().read_bytes() == config_before
+    assert not missing.exists()
+
+
+def test_no_copy_goes_back_to_the_default_and_says_where_the_versions_are(chosen):
+    subfolder = _computer_folder(chosen)
+    _unplug(chosen)
+    result = runner.invoke(app, ["folder", "use-default", "--no-copy"])
+    assert result.exit_code == 0, result.output
+    text = " ".join(result.output.split())
+    assert f"Back to the default history folder: {history_dir()}" in text
+    assert f"The versions in {subfolder} were not copied" in text
+    assert "Nothing was copied: the versions on that backend" not in text
+    assert "Automatic saving is on." in text
+    cfg = json.loads(config_file().read_text())
+    assert cfg["local"] == {"path": str(history_dir())} and "history_folder" not in cfg
+    assert not chosen.parent.exists()
+
+
+def test_after_no_copy_the_next_save_goes_to_the_default_folder(chosen):
+    _unplug(chosen)
+    assert runner.invoke(app, ["folder", "use-default", "--no-copy"]).exit_code == 0
+    before = sorted(p.name for p in (history_dir() / "snapshots").iterdir())
+    message = json.loads(_start())["systemMessage"]
+    assert "saved version" in message
+    after = sorted(p.name for p in (history_dir() / "snapshots").iterdir())
+    assert len(after) == len(before) + 1
+    assert not chosen.parent.exists()
+
+
+def test_no_copy_with_the_folder_present_copies_nothing(chosen):
+    before = read_tree(chosen)
+    default_before = read_tree(history_dir())
+    result = runner.invoke(app, ["folder", "use-default", "--no-copy"])
+    assert result.exit_code == 0, result.output
+    assert "were not copied" in " ".join(result.output.split())
+    assert read_tree(chosen) == before and read_tree(history_dir()) == default_before
 
 
 def test_hook_time_limits_are_unchanged():

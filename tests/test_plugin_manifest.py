@@ -18,11 +18,13 @@ SKILLS_DIR = REPO_ROOT / "skills"
 PYPROJECT_FILE = REPO_ROOT / "pyproject.toml"
 
 RESERVED_PLUGIN_PREFIXES = ("claude-", "anthropic-", "anthropics-", "cc-plugin-")
-EXPECTED_SKILLS = {"history", "restore", "undo"}
-SKILLS_WITH_ARGUMENTS = {"history", "restore"}
+EXPECTED_SKILLS = {"history", "restore", "undo", "setup"}
+SKILLS_WITH_ARGUMENTS = {"history", "restore", "setup"}
 # The one skill Claude may start by itself; the others run only when typed.
 MODEL_INVOKED_SKILLS = {"history"}
-ALLOWED_TOOL_PATTERN = re.compile(r"^Bash\(config-history [a-z]+( \*| --dry-run --point \*)?\)$")
+ALLOWED_TOOL_PATTERN = re.compile(
+    r"^Bash\(config-history ([a-z]+( \*| --dry-run --point \*)?|folder show( --json)?)\)$"
+)
 # Skills that change files: none of their pre-approved commands may do so.
 SKILLS_THAT_CHANGE_FILES = {"restore", "undo"}
 # Subcommands that never change or delete a file in the Claude config.

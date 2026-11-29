@@ -37,6 +37,12 @@ KEY_FILE_OPTION = typer.Option(
 REPLACE_BACKEND_OPTION = typer.Option(
     False, "--replace-backend", help="Replace a backend set up with `claude-cfg init`. Its versions are not copied."
 )
+NO_COPY_OPTION = typer.Option(
+    False,
+    "--no-copy",
+    help="Switch without copying the versions back, such as when the chosen folder is not "
+    "available. They stay in that folder.",
+)
 
 
 def _saved_or_default_config() -> dict:
@@ -119,9 +125,10 @@ def folder_use_default(
     no_encrypt: bool = NO_ENCRYPT_OPTION,
     key_file: Optional[str] = KEY_FILE_OPTION,
     replace_backend: bool = REPLACE_BACKEND_OPTION,
+    no_copy: bool = NO_COPY_OPTION,
 ) -> None:
     """Go back to the default local history folder, copying the versions saved so far. Not encrypted unless asked."""
     choice = _choice(encrypt, no_encrypt, key_file, default=FolderEncryptionMode.PLAIN)
     with reported_errors():
-        result = build_folder_manager().use_default(choice, replace_backend)
+        result = build_folder_manager().use_default(choice, replace_backend, copy_versions=not no_copy)
     print_switch_result(result, "Back to the default history folder")

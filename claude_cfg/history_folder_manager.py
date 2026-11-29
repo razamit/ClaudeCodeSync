@@ -2,7 +2,8 @@
 
 :class:`HistoryFolderManager` starts using a chosen folder, or goes back to
 the default local folder. The order of the steps is what keeps a failure
-safe: every check runs first, then the key file is made (it fails before
+safe: every check runs first (a chosen folder that has gone missing cannot be
+copied back from, so going back then needs ``--no-copy``), then the key file is made (it fails before
 anything is written to the chosen folder when it cannot be owner-only), then
 only this computer's subfolder is created, the versions are copied and
 verified, and only then is the config switched. Until that last step the
@@ -17,9 +18,9 @@ from claude_cfg.computer_id import ComputerIdStore
 from claude_cfg.config import configured_key_file, is_automatic_default, is_autosave_enabled
 from claude_cfg.config import is_encryption_enabled
 from claude_cfg.encryption import PassphraseCipher, SnapshotCipher
-from claude_cfg.errors import HistoryFolderError
+from claude_cfg.errors import HistoryFolderError, HistoryFolderUnavailableError
 from claude_cfg.history_copy import CopyReport, HistoryCopyManager
-from claude_cfg.history_folder import HistoryFolderSettings, local_history_path, resolve_chosen_folder
+from claude_cfg.history_folder import HistoryFolderSettings, folder_problem, local_history_path, resolve_chosen_folder
 from claude_cfg.history_folder_config import default_history_config, encryption_section, folder_config
 from claude_cfg.history_key_setup import FolderEncryptionChoice, HistoryKeySetup, PreparedKey
 from claude_cfg.private_file import PRIVATE_DIR_MODE, make_private_dirs
@@ -28,6 +29,7 @@ from claude_cfg.snapshot_store import SnapshotStore
 from claude_cfg.sync_state import SyncStateStore
 
 REPLACE_BACKEND_OPTION = "--replace-backend"
+NO_COPY_OPTION = "--no-copy"
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,8 @@ class FolderSwitchResult:
     key_created: bool = False
     key_copied_from: Optional[Path] = None
     replaced_backend: Optional[str] = None
+    # The history whose versions were left behind because of --no-copy.
+    not_copied_from: Optional[Path] = None
 
 
 @dataclass(frozen=True)
@@ -80,18 +84,43 @@ class HistoryFolderManager:
         encryption = encryption_section(prepared, self._reading_key(current, choice, report))
         return self._switch(current, folder_config(current, settings, encryption), report, prepared)
 
-    def use_default(self, choice: FolderEncryptionChoice, replace_backend: bool = False) -> FolderSwitchResult:
-        """Go back to the default local history folder in the tool's own folder."""
+    def use_default(
+        self, choice: FolderEncryptionChoice, replace_backend: bool = False, copy_versions: bool = True
+    ) -> FolderSwitchResult:
+        """Go back to the default local history folder in the tool's own folder.
+
+        ``copy_versions`` false (``--no-copy``) switches without copying, the
+        way back when the chosen folder has gone missing; its versions stay there.
+        """
         current = self._deps.load_config()
         self._require_switchable(current, replace_backend)
         target = self._deps.default_history_path
         if self._is_current_setup(current, target, choice):
             return self._unchanged(current)
+        if copy_versions:
+            self._require_copyable(current)
         prepared = self._deps.key_setup.prepare(choice, None)
         make_private_dirs(target)
-        report = self._copy_into(current, target, prepared, create_missing=True)
+        report = self._copy_into(current, target, prepared, create_missing=True) if copy_versions else None
         encryption = encryption_section(prepared, self._reading_key(current, choice, report))
-        return self._switch(current, default_history_config(current, target, encryption), report, prepared)
+        result = self._switch(current, default_history_config(current, target, encryption), report, prepared)
+        left_behind = local_history_path(current) if is_automatic_default(current) else None
+        if copy_versions or left_behind in (None, target):
+            return result
+        return replace(result, not_copied_from=left_behind)
+
+    @staticmethod
+    def _require_copyable(current: dict) -> None:
+        """Refuse before anything is written when the chosen folder is missing."""
+        problem = folder_problem(current)
+        if problem is None:
+            return
+        raise HistoryFolderUnavailableError(
+            f"{problem[0].upper()}{problem[1:]}, so its versions cannot be copied back. If it is "
+            "in a synced folder, check that the sync app is running and signed in. To go back "
+            f"to the default folder without copying them, add {NO_COPY_OPTION}; they stay where "
+            "they are. Nothing was changed."
+        )
 
     @staticmethod
     def _require_switchable(current: dict, replace_backend: bool) -> None:

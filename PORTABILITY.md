@@ -226,6 +226,7 @@ The plugin runs the same tool from a private Python environment, so the capture 
 - **The environment** lives in the plugin's data folder (`CLAUDE_PLUGIN_DATA`). A pointer file, `plugin-python` in the tool's folder, tells `bin/config-history` which Python to run. The bootstrap scripts are standard library only and run on Python 3.9.
 - **`CLAUDE_CFG_HOME`** is honored by the launcher, the pointer file and the tool, so one value moves them all.
 - **`CLAUDE_CFG_PROGRAM_NAME`** is set to `config-history` for the tool the plugin runs, so notices and hints print the command the user has.
+- **A chosen history folder on a new computer.** `/config-history:setup` restores from another computer's subfolder through the same restore, so home paths and the `python` launcher are rewritten for the new computer as above. Each computer records the folder's path in its own config, never in the folder, so computers can reach the same folder by different paths. The computer's subfolder name is made safe as a folder name on every platform and sync app. A restore between operating systems through a chosen folder has not been tested.
 
 ---
 
