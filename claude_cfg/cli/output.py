@@ -67,6 +67,10 @@ def print_push_result(result: dict, wording: Optional[CommandWording] = None) ->
         f"{format_timestamp(result['timestamp'])}, "
         f"{result['file_count']} files, {size_kb:.1f} KB[/green]"
     )
+    for name in result.get("not_saved") or []:
+        console.print(
+            f"  [yellow]Not saved: {shown(name)}, Windows cannot hold this name in a version.[/yellow]"
+        )
     if not result.get("encrypted") and not wording.history_on_this_machine:
         print_unencrypted_notice(wording)
     if result.get("index_updated") is False:
@@ -144,12 +148,14 @@ def _print_backup_lines(result: dict, wording: CommandWording) -> None:
             f"  [dim]Kept {result['kept_local']} file(s) that exist only on this machine "
             f"({escape(wording.extras_removal_text(already_done=True))}).[/dim]"
         )
-    if result.get("refused_deletes"):
+    reasons = result.get("refused_delete_reasons") or {}
+    without_reason = [p for p in result.get("refused_deletes") or [] if p not in reasons]
+    if without_reason:
         console.print(
-            f"  [yellow]Skipped deleting {len(result['refused_deletes'])} file(s) that are "
+            f"  [yellow]Skipped deleting {len(without_reason)} file(s) that are "
             "excluded, outside the tracked folders, or behind a symlink.[/yellow]"
         )
-    for relative_path, reason in (result.get("refused_delete_reasons") or {}).items():
+    for relative_path, reason in reasons.items():
         console.print(f"  [yellow]Did not delete {shown(relative_path)}, {shown(reason)}.[/yellow]")
     if result.get("backup_dir"):
         console.print(

@@ -25,6 +25,7 @@ from claude_cfg.cli.restore_output import (
     print_plan,
     print_pull_preview,
     print_pull_result,
+    print_refused_deletes,
     print_undo_conflicts,
     print_undo_result,
 )
@@ -99,6 +100,7 @@ def _confirm_deletions(prepared: PreparedPull, assume_yes: bool, show_all: bool)
     """Show what --exact deletes and ask, or refuse when nobody can answer."""
     to_delete, servers = prepared.plan.to_delete, _servers_to_remove(prepared)
     print_file_group("Delete", to_delete, show_all, style="red", marker="-")
+    print_refused_deletes(prepared.plan.refused_deletes)
     if servers:
         print_file_group("Remove MCP server", servers, show_all, style="red", marker="-")
     what = f"{len(to_delete)} file(s)" + (f" and {len(servers)} MCP server(s)" if servers else "")

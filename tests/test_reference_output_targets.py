@@ -74,6 +74,15 @@ def test_wider_settings_output_targets_are_skipped(tmp_path, command):
     assert referenced_by_command(tmp_path, command) == []
 
 
+def test_a_tee_with_long_earlier_arguments_still_skips_its_output_target(tmp_path):
+    """The redirection is looked for up to 256 characters back; here ``tee``
+    sits about 150 characters before the reference, beyond a 64 look-back."""
+    earlier_files = " ".join(f"/var/tmp/hook-copy-{index:02d}.log" for index in range(5))
+    command = f"jq . | tee -a {earlier_files} ~/.claude/hooks/run.sh"
+    assert 64 < command.index("~/.claude") - command.index("tee") < 256
+    assert referenced_by_command(tmp_path, command) == []
+
+
 @pytest.mark.parametrize("command", [
     "true > /dev/null; ~/.claude/hooks/a.sh", "~/.claude/hooks/a.sh > /dev/null 2>&1",
     "foo 2>&1 | ~/.claude/hooks/a.sh", "foo > >(~/.claude/hooks/a.sh)",

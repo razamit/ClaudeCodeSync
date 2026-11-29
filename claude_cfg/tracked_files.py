@@ -14,6 +14,7 @@ from typing import Iterable, Optional
 from claude_cfg.exclusion_filter import is_excluded, is_excluded_folder
 from claude_cfg.file_references import expand_referenced_files
 from claude_cfg.path_identity import path_identity
+from claude_cfg.snapshot_names import running_on_windows, windows_cannot_hold
 
 # Following references from tracked files lives in claude_cfg.file_references;
 # the name stays importable from here for existing callers.
@@ -23,6 +24,7 @@ __all__ = [
     "is_strictly_inside",
     "is_under_roots",
     "list_tracked_files",
+    "names_windows_cannot_hold",
     "normalize_root",
     "safe_roots",
     "shared_roots",
@@ -90,12 +92,39 @@ def is_root(relative_path: str, roots: Iterable[str]) -> bool:
     return any(identity == path_identity(root) for root in roots)
 
 
-def list_tracked_files(tracked: Iterable[str], claude_dir: Path) -> list[str]:
+def list_tracked_files(
+    tracked: Iterable[str], claude_dir: Path, windows: Optional[bool] = None
+) -> list[str]:
     """Every file under the tracked roots that passes the exclusion filter.
 
     Sorted, posix, relative to ``claude_dir``. Symlinked folders inside a root
-    are not descended into, the same as the walk push has always done.
+    are not descended into, the same as the walk push has always done. On
+    Windows (or with ``windows``) a file whose name Windows cannot hold in a
+    version (:func:`claude_cfg.snapshot_names.windows_cannot_hold`, such as
+    ``aux.md``) is left out, so save never stores a name that would make
+    the version impossible to open there; :func:`names_windows_cannot_hold`
+    lists them.
     """
+    windows = running_on_windows() if windows is None else windows
+    return [
+        relative
+        for relative in _files_under_roots(tracked, claude_dir)
+        if not (windows and windows_cannot_hold(relative))
+    ]
+
+
+def names_windows_cannot_hold(
+    tracked: Iterable[str], claude_dir: Path, windows: Optional[bool] = None
+) -> list[str]:
+    """The tracked files :func:`list_tracked_files` leaves out for their name.
+    Empty unless this is Windows or ``windows`` says so."""
+    windows = running_on_windows() if windows is None else windows
+    if not windows:
+        return []
+    return [relative for relative in _files_under_roots(tracked, claude_dir) if windows_cannot_hold(relative)]
+
+
+def _files_under_roots(tracked: Iterable[str], claude_dir: Path) -> list[str]:
     found: set[str] = set()
     for root in safe_roots(tracked):
         root_path = claude_dir / root

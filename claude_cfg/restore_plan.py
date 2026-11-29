@@ -16,6 +16,7 @@ from typing import Callable, Optional
 
 from claude_cfg import path_matching
 from claude_cfg.content_transform import PathTokenTransform
+from claude_cfg.delete_gate import SafeDeleter
 from claude_cfg.exclusion_filter import is_excluded
 from claude_cfg.path_matching import CaseProbe, PathMatcher
 from claude_cfg.restore_member_policy import RestoreMemberPolicy
@@ -24,6 +25,10 @@ from claude_cfg.snapshot_contents import SnapshotContents
 from claude_cfg.target_folder import TargetFolderInspector
 from claude_cfg.tracked_files import list_tracked_files, safe_roots
 from claude_cfg.volatile_values import same_apart_from_volatile_values
+
+# Builds the delete gate for a target folder and its tracked roots, the
+# same gate the writer deletes through (claude_cfg.delete_gate).
+DeleteGateFactory = Callable[[Path, list[str]], SafeDeleter]
 
 # Decides whether two copies of one file (path, first bytes, second bytes)
 # differ only in values Claude Code rewrites by itself.
@@ -48,6 +53,10 @@ class RestorePlan:
     through. ``conflicts`` lists
     places where a file and a folder are swapped; a plan with any is refused.
     ``tracked_roots`` are the roots an exact pull may delete inside.
+    ``refused_deletes`` maps a local extra the delete gate refuses, for a
+    reason known before anything is written, to that reason; such a file
+    is never in ``to_delete``, so it is never listed or backed up as a
+    delete.
     ``only_paths`` holds the ``--only`` values of a partial restore, which
     plans just the members they cover and lists no local extras; it is empty
     for a full restore.
@@ -62,6 +71,7 @@ class RestorePlan:
     only_local: list[str] = field(default_factory=list)
     to_delete: list[str] = field(default_factory=list)
     left_untouched: dict[str, str] = field(default_factory=dict)
+    refused_deletes: dict[str, str] = field(default_factory=dict)
     conflicts: list[str] = field(default_factory=list)
     content_to_write: dict[str, bytes] = field(default_factory=dict, repr=False)
     only_paths: list[str] = field(default_factory=list)
@@ -88,14 +98,18 @@ class RestorePlanner:
         case_probe: Optional[CaseProbe] = None,
         volatile_values_check: Optional[VolatileValuesCheck] = None,
         member_policy: Optional[RestoreMemberPolicy] = None,
+        delete_gate: Optional[DeleteGateFactory] = None,
     ) -> None:
         """``member_policy`` holds back members no tracked list lets through
         (see :mod:`claude_cfg.restore_member_policy`); without one every
-        member the exclusion filter allows is planned."""
+        member the exclusion filter allows is planned. ``delete_gate``
+        builds the gate local extras are checked against before they are
+        planned as deletes, :class:`SafeDeleter` unless given."""
         self._transform = transform
         self._case_probe = case_probe or path_matching.folder_ignores_case
         self._volatile_values_check = volatile_values_check or same_apart_from_volatile_values
         self._member_policy = member_policy
+        self._delete_gate = delete_gate or SafeDeleter
 
     def plan(
         self,
@@ -124,9 +138,21 @@ class RestorePlanner:
             return plan
         member_keys = {matcher.key(name) for name in members}
         plan.only_local.extend(self._only_local(member_keys, matcher, target_dir, roots))
-        if exact:
-            plan.to_delete.extend(plan.only_local)
+        self._plan_deletes(plan)
         return plan
+
+    def _plan_deletes(self, plan: RestorePlan) -> None:
+        """Ask the delete gate about every local extra. One it refuses goes to
+        ``refused_deletes`` with the reason; with ``exact`` the rest are
+        deletes. The gate is built from the same folder and roots the writer
+        builds it from, so the plan and the restore agree."""
+        gate = self._delete_gate(plan.target_dir, plan.tracked_roots)
+        for relative_path in plan.only_local:
+            refusal = gate.refusal_before_applying(relative_path)
+            if refusal is not None:
+                plan.refused_deletes[relative_path] = refusal
+        if plan.exact:
+            plan.to_delete.extend(p for p in plan.only_local if p not in plan.refused_deletes)
 
     def _skip_reason(
         self, member_name: str, chosen: set[str], contents: SnapshotContents

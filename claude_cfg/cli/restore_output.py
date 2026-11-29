@@ -63,6 +63,8 @@ def print_plan(
             f"({escape(wording.extras_removal_text())})[/dim]"
         )
     print_left_untouched(plan.left_untouched)
+    if plan.exact or list_only_local:
+        print_refused_deletes(plan.refused_deletes)
     if plan.conflicts:
         print_file_group("File and folder swapped (pull stops)", plan.conflicts, show_all, style="red", marker="!")
     print_mcp_plan(prepared.mcp_plan, show_all, list_only_local)
@@ -71,6 +73,12 @@ def print_plan(
 def print_left_untouched(left_untouched: dict[str, str]) -> None:
     for relative_path, reason in sorted(left_untouched.items()):
         console.print(f"  [yellow]{shown(relative_path)}: {shown(reason)}[/yellow]")
+
+
+def print_refused_deletes(refused_deletes: dict[str, str]) -> None:
+    """Local extras an exact restore leaves where they are, each with why."""
+    for relative_path, reason in sorted(refused_deletes.items()):
+        console.print(f"  [yellow]{shown(relative_path)}: not deleted, {shown(reason)}[/yellow]")
 
 
 def print_pull_result(result: dict, wording: Optional[CommandWording] = None) -> None:

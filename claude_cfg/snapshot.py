@@ -56,6 +56,7 @@ def create_zip(
     home: Optional[Path] = None,
     external_members: Optional[Mapping[str, bytes]] = None,
     automatic: bool = False,
+    windows: Optional[bool] = None,
 ) -> bytes:
     """Build a snapshot archive of the tracked files under ``claude_dir``.
 
@@ -64,13 +65,15 @@ def create_zip(
     outside the Claude folder, under the ``_external/`` prefix. They are
     hashed like files, so status and the sync state see them change.
     ``automatic`` marks a snapshot that auto-save made, which retention may
-    delete later; a snapshot the user saved is never marked.
+    delete later; a snapshot the user saved is never marked. On Windows
+    (or with ``windows``) a file whose name Windows cannot hold is left out
+    (see :func:`claude_cfg.tracked_files.list_tracked_files`).
     """
     home = home if home is not None else claude_dir.parent
     file_hashes: dict[str, str] = {}
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for relative_path in list_tracked_files(tracked, claude_dir):
+        for relative_path in list_tracked_files(tracked, claude_dir, windows):
             local_path = claude_dir / relative_path
             stored = tokenize(relative_path, local_path.read_bytes(), home, claude_dir)
             archive.writestr(zip_entry_for(relative_path, local_path), stored)

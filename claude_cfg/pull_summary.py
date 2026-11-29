@@ -26,6 +26,9 @@ def describe_pull(
     prepared, plan, applied = outcome.prepared, outcome.prepared.plan, outcome.applied
     entry, manifest = prepared.entry, prepared.contents.manifest
     machine = this_machine if this_machine is not None else socket.gethostname()
+    # An exact restore's deletes the gate refused while planning, then the
+    # ones it refused or the system kept while deleting.
+    planned_refusals = dict(plan.refused_deletes) if plan.exact else {}
     return {
         "id": entry.snapshot_id,
         "timestamp": entry.timestamp,
@@ -39,8 +42,8 @@ def describe_pull(
         "deleted": len(applied.deleted),
         "unchanged": len(plan.unchanged),
         "kept_local": 0 if plan.exact else len(plan.only_local),
-        "refused_deletes": list(applied.refused_deletes),
-        "refused_delete_reasons": dict(applied.refused_delete_reasons),
+        "refused_deletes": list(planned_refusals) + list(applied.refused_deletes),
+        "refused_delete_reasons": {**planned_refusals, **applied.refused_delete_reasons},
         "not_made_executable": list(applied.not_made_executable),
         "left_untouched": dict(plan.left_untouched),
         "backup_dir": str(outcome.backup.path) if outcome.backup else None,

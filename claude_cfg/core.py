@@ -50,7 +50,7 @@ from claude_cfg.snapshot_index import SnapshotEntry
 from claude_cfg.snapshot_store import SnapshotStore
 from claude_cfg.sync_state import SyncStateStore, sync_state_for
 from claude_cfg.sync_status import RemoteStatus, SyncStatus, check_remote, compute_sync_status
-from claude_cfg.tracked_files import expand_referenced_files
+from claude_cfg.tracked_files import expand_referenced_files, names_windows_cannot_hold
 from claude_cfg.undo_manager import UndoManager, UndoResult
 
 # Kept under its old name for callers that imported it from here.
@@ -117,8 +117,12 @@ def push(
     passphrase_prompt: Optional[Callable[[], str]] = None,
     repeat_prompt: Optional[Callable[[], str]] = None,
     automatic: bool = False,
+    windows: Optional[bool] = None,
 ) -> dict:
-    """Store a new snapshot. ``automatic`` marks it as auto-saved and never prompts."""
+    """Store a new snapshot. ``automatic`` marks it as auto-saved and never prompts.
+
+    On Windows (or with ``windows``) a tracked file whose name Windows cannot
+    hold in a version is left out and named in ``not_saved``."""
     source_dir = claude_dir()
     all_tracked = local_tracked(cfg)
     store = build_snapshot_store(
@@ -130,7 +134,7 @@ def push(
 
     def build_zip(snapshot_id: int) -> bytes:
         last_built["zip"] = snap.create_zip(
-            all_tracked, source_dir, snapshot_id, message, home_dir(), external, automatic
+            all_tracked, source_dir, snapshot_id, message, home_dir(), external, automatic, windows
         )
         return last_built["zip"]
 
@@ -147,6 +151,7 @@ def push(
         "size_bytes": stored.size_bytes,
         "encrypted": stored.entry.encrypted,
         "index_updated": stored.index_updated,
+        "not_saved": names_windows_cannot_hold(all_tracked, source_dir, windows),
     }
 
 

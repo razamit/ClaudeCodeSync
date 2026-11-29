@@ -19,6 +19,7 @@ from pathlib import Path
 
 from claude_cfg.backup_manager import BackupManifest, BackupRecord
 from claude_cfg.restore_writer import SafeDeleter, write_inside
+from claude_cfg.volatile_values import same_apart_from_volatile_values
 
 
 class UndoFileReverter:
@@ -34,16 +35,22 @@ class UndoFileReverter:
 
     def is_back_as_before(self, record: BackupRecord, manifest: BackupManifest, relative_path: str) -> bool:
         """True when ``relative_path`` is already as it was before the pull:
-        a created file that is gone, or a saved file whose bytes match its
-        copy in the backup."""
+        a created file that is gone, or a saved file that matches its copy in
+        the backup, byte for byte or apart from values Claude Code rewrites
+        by itself (:func:`claude_cfg.volatile_values.same_apart_from_volatile_values`)."""
         current = self._target_dir / relative_path
         if relative_path in manifest.created:
             return not still_there(current)
         saved = record.files_dir / relative_path
         try:
-            return saved.is_file() and current.is_file() and current.read_bytes() == saved.read_bytes()
+            if not (saved.is_file() and current.is_file()):
+                return False
+            current_bytes, saved_bytes = current.read_bytes(), saved.read_bytes()
         except OSError:
             return False
+        return current_bytes == saved_bytes or same_apart_from_volatile_values(
+            relative_path, current_bytes, saved_bytes
+        )
 
     def put_back(self, record: BackupRecord, manifest: BackupManifest, result) -> None:
         """Write back every saved copy. On a retry (``files_not_put_back`` is

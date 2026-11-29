@@ -134,9 +134,11 @@ class PullManager:
         (not after a partial pull or one from another history) and prune backups.
 
         Destinations are checked before the backup is taken, so a refused
-        pull leaves no backup behind that claims it ran. MCP changes run
-        after the files are written, so a missing or failing ``claude``
-        command never stops the file restore.
+        pull leaves no backup behind that claims it ran. After the files are
+        written and deleted, the backup lists as deleted only the files that
+        really were, so undo never puts back a file the pull left alone.
+        MCP changes run after the files are written, so a missing or
+        failing ``claude`` command never stops the file restore.
         """
         self._writer.check_destinations(prepared.plan)
         previous = self._state_store.load()
@@ -146,6 +148,7 @@ class PullManager:
             source_folder=prepared.source_folder,
         )
         applied = self._writer.apply(prepared.plan, prepared.contents.member_modes)
+        self._backups.keep_only_done_deletes(backup, applied.deleted)
         mcp_result = self._apply_mcp(prepared, mcp_record, backup)
         if prepared.records_sync_state:
             self._record_sync_state(prepared)

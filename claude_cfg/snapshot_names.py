@@ -23,12 +23,22 @@ WINDOWS_DEVICE_NAMES = frozenset(
     | {f"COM{digit}" for digit in _DEVICE_DIGITS}
     | {f"LPT{digit}" for digit in _DEVICE_DIGITS}
 )
+# Characters the same page reserves in a name, besides the separators and
+# ``:``, which are handled on their own: ``< > " | ? *`` and every code
+# from 0 through 31.
+WINDOWS_RESERVED_CHARACTERS = frozenset('<>"|?*') | frozenset(chr(code) for code in range(32))
+
+
+def running_on_windows() -> bool:
+    """Whether names are split and judged the Windows way when a caller
+    does not say. Tests replace it to run the Windows rules on any system."""
+    return os.name == "nt"
 
 
 def member_name_parts(name: str, windows: Optional[bool] = None) -> list[str]:
     """``name`` split into the folder and file names this system would use.
     ``windows`` defaults to whether this system is Windows."""
-    windows = os.name == "nt" if windows is None else windows
+    windows = running_on_windows() if windows is None else windows
     return re.split(r"[/\\]", name) if windows else name.split("/")
 
 
@@ -53,10 +63,13 @@ def check_member_name(name: str, windows: Optional[bool] = None) -> None:
 
     Split the Windows way, a name with a ``:`` anywhere is refused too, since
     NTFS reads ``x.md:stream`` or ``x.md::$DATA`` as a hidden stream of
-    ``x.md`` and no file name there can hold one; so is a name with a part
-    Windows reads as a device (:func:`is_windows_device_name`).
+    ``x.md`` and no file name there can hold one; so is a name with a
+    character Windows reserves (:data:`WINDOWS_RESERVED_CHARACTERS`) or a
+    part Windows reads as a device (:func:`is_windows_device_name`). Save
+    leaves such a file out on Windows (:func:`windows_cannot_hold`), so a
+    version saved there never holds a name it cannot open.
     """
-    windows = os.name == "nt" if windows is None else windows
+    windows = running_on_windows() if windows is None else windows
     parts = member_name_parts(name, windows)
     if parts[0] == "" or ".." in parts:
         raise UnsafeSnapshotEntryError(f"Refusing unsafe zip entry: {name!r}")
@@ -64,8 +77,16 @@ def check_member_name(name: str, windows: Optional[bool] = None) -> None:
         raise UnsafeSnapshotEntryError(f"Refusing unsafe zip entry: {name!r}")
     if any(part in ("", ".") for part in parts):
         raise UnsafeSnapshotEntryError(f"Refusing zip entry not in normal form: {name!r}")
-    if windows and (":" in name or any(is_windows_device_name(part) for part in parts)):
+    if windows and windows_cannot_hold(name):
         raise UnsafeSnapshotEntryError(f"Refusing zip entry Windows cannot hold: {name!r}")
+
+
+def windows_cannot_hold(name: str) -> bool:
+    """True when a name split the Windows way has a ``:``, a reserved
+    character or a part Windows reads as a device."""
+    if ":" in name or any(character in WINDOWS_RESERVED_CHARACTERS for character in name):
+        return True
+    return any(is_windows_device_name(part) for part in member_name_parts(name, windows=True))
 
 
 def is_windows_device_name(part: str) -> bool:

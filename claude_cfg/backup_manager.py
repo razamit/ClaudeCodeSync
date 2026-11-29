@@ -249,6 +249,24 @@ class BackupManager:
             record.manifest.mcp_reverted_at = utc_now_text()
             self.save_manifest(record)
 
+    def keep_only_done_deletes(self, record: Optional[BackupRecord], deleted: list[str]) -> None:
+        """Make the manifest list as deleted only the files the restore really
+        deleted, and drop the saved copy of every other one, so undo never
+        writes back a file the restore left where it was."""
+        if record is None or record.manifest is None:
+            return
+        done = set(deleted)
+        not_done = [p for p in record.manifest.deleted if p not in done]
+        if not not_done:
+            return
+        record.manifest.deleted = [p for p in record.manifest.deleted if p in done]
+        for relative_path in not_done:
+            try:
+                (record.files_dir / relative_path).unlink(missing_ok=True)
+            except OSError:
+                pass  # the manifest no longer names it, so undo never reads it
+        self.save_manifest(record)
+
     def save_manifest(self, record: BackupRecord) -> None:
         """Owner-only, since an MCP record holds server definitions."""
         write_private_json(record.path / MANIFEST_NAME, asdict(record.manifest))
