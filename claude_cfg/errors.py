@@ -50,6 +50,10 @@ class NothingToUndoError(ClaudeCfgError):
     """No pull backup is left that has not been undone."""
 
 
+class AlreadyUndoneError(NothingToUndoError):
+    """The most recent pull was already undone; an earlier one needs ``undo --earlier``."""
+
+
 class LegacyBackupError(ClaudeCfgError):
     """The newest backup was made by claude-cfg 0.2 and has no manifest."""
 
@@ -100,3 +104,7 @@ class BackendLimitError(ClaudeCfgError):
 
 class RestoreSelectionError(ClaudeCfgError, ValueError):
     """A ``--only`` path is unsafe, matches nothing, or comes with ``--exact``."""
+
+
+class BackendLibraryMissingError(ClaudeCfgError, ImportError):
+    """The configured backend needs a library that is not installed here."""

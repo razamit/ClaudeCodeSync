@@ -12,6 +12,7 @@ from claude_cfg import snapshot as snap
 from claude_cfg.backend_passphrase_check import confirm_and_record_passphrase
 from claude_cfg.backup_manager import BackupManager
 from claude_cfg.command_runner import CommandRunner
+from claude_cfg.command_wording import wording_for_saved_config
 from claude_cfg.config import (
     VERIFIER_KEY,
     backups_keep_count,
@@ -226,16 +227,19 @@ def undo(
     force: bool = False,
     command_runner: Optional[CommandRunner] = None,
     files_only: bool = False,
+    earlier: bool = False,
 ) -> UndoResult:
-    """Revert the most recent pull that has not been undone, MCP servers
-    included unless ``files_only`` is set."""
+    """Revert the most recent pull, MCP servers included unless
+    ``files_only`` is set. When it was already undone, nothing changes
+    unless ``earlier`` is set, which reverts the newest pull not yet undone."""
     manager = UndoManager(
         BackupManager(backups_dir()),
         claude_dir(),
         SyncStateStore(state_file()),
         mcp_manager=build_mcp_manager(command_runner),
+        wording=wording_for_saved_config(),
     )
-    return manager.undo(force=force, files_only=files_only)
+    return manager.undo(force=force, files_only=files_only, earlier=earlier)
 
 
 def status(

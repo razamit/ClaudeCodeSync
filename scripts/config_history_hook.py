@@ -4,16 +4,24 @@ Stdlib only and compatible with Python 3.9. When the private environment is
 installed and current, the hook runs the tool's session hook. Otherwise it
 starts the install in the background, unless a failed install is backing
 off, and keeps running the environment already in use, if there is one.
+A current environment that cannot run the tool's start hook at all is
+rebuilt the same way, under the same lock and back-off.
 It prints at most one systemMessage line, so the session is never blocked.
 """
 
 from __future__ import annotations
 
 import json
+from enum import Enum
 from typing import Callable, List, Mapping, Optional
 
 from config_history_install_records import InstallLock, InstallStatus
-from config_history_process import session_hook_command, tool_environment
+from config_history_process import (
+    TIMEOUT_EXIT_CODE,
+    CommandResult,
+    session_hook_command,
+    tool_environment,
+)
 from config_history_state import (
     BootstrapPaths,
     Clock,
@@ -42,6 +50,15 @@ UPDATE_FAILURE_NOTICE = (
     "config-history could not install its update and keeps using the installed version. "
     "It tries again later in the background. Details: {log_file}"
 )
+REPAIR_NOTICE = (
+    "config-history could not start its private Python environment and is rebuilding it "
+    "in the background (about a minute). Your config history continues when it finishes. "
+    "Details: {log_file}"
+)
+REPAIR_FAILURE_NOTICE = (
+    "config-history cannot start its private Python environment and could not rebuild it, "
+    "so it is not saving versions. It tries again later in the background. Details: {log_file}"
+)
 # The hook gets 15 s from Claude Code (hooks/hooks.json). The tool's own
 # start hook gets 12 s of that, which leaves time for the shell launcher and
 # this script. Inside the 12 s the tool spends at most 9 s on its remote
@@ -49,6 +66,21 @@ UPDATE_FAILURE_NOTICE = (
 START_HOOK_TIMEOUT_SECONDS = 12
 
 TextSink = Callable[[str], None]
+
+
+class InstallPurpose(Enum):
+    """Why an install starts: the notice and the failure wording depend on it."""
+
+    SETUP = "setup"  # no environment yet
+    UPDATE = "update"  # an environment for another plugin version or root
+    REPAIR = "repair"  # the environment in use matches but cannot run the tool
+
+
+_FAILURE_TEMPLATES = {
+    InstallPurpose.SETUP: FAILURE_NOTICE,
+    InstallPurpose.UPDATE: UPDATE_FAILURE_NOTICE,
+    InstallPurpose.REPAIR: REPAIR_FAILURE_NOTICE,
+}
 
 
 class HookBootstrap:
@@ -76,13 +108,21 @@ class HookBootstrap:
     def _handle_start(self) -> None:
         python = installed_python(self._paths)
         if python is not None and marker_matches(self._paths):
-            output = self._run_start_hook(python)
-            if output:
-                self._emit(output)
+            self._start_current_environment(python)
             return
-        notice = self._schedule_install(has_installed=python is not None)
-        tool_message = system_message_in(self._run_start_hook(python)) if python else None
+        notice = self._schedule_install(InstallPurpose.UPDATE if python else InstallPurpose.SETUP)
+        tool_message = system_message_in(self._start_hook_output(python)) if python else None
         self._emit_messages([tool_message, notice])
+
+    def _start_current_environment(self, python: str) -> None:
+        """Run the tool's start hook; rebuild an environment that cannot run it."""
+        result = self._run_start_hook(python)
+        if result.succeeded:
+            if result.stdout:
+                self._emit(result.stdout)
+            return
+        if environment_is_broken(result):
+            self._emit_messages([self._schedule_install(InstallPurpose.REPAIR)])
 
     def _handle_end(self) -> None:
         """Run the end hook detached: plugin SessionEnd hooks get about 1.5 seconds."""
@@ -92,16 +132,19 @@ class HookBootstrap:
         command = session_hook_command(python, "end")
         self._spawner.spawn(command, self._tool_env, self._paths.log_file, self._paths.data_dir)
 
-    def _run_start_hook(self, python: str) -> Optional[str]:
+    def _start_hook_output(self, python: str) -> Optional[str]:
         """The tool's start hook output, or None when it failed."""
+        result = self._run_start_hook(python)
+        return result.stdout if result.succeeded else None
+
+    def _run_start_hook(self, python: str) -> CommandResult:
         self._refresh_pointer_file(python)
         command = session_hook_command(python, "start")
         result = self._runner.run(command, env=self._tool_env, timeout=START_HOOK_TIMEOUT_SECONDS)
-        if result.succeeded:
-            return result.stdout
-        self._log("session-hook start failed (exit code {}): {}".format(
-            result.returncode, result.stderr.strip()))
-        return None
+        if not result.succeeded:
+            self._log("session-hook start failed (exit code {}): {}".format(
+                result.returncode, result.stderr.strip()))
+        return result
 
     def _refresh_pointer_file(self, python: str) -> None:
         try:
@@ -109,16 +152,16 @@ class HookBootstrap:
         except OSError as error:
             self._log("could not write the pointer file: {}".format(error))
 
-    def _schedule_install(self, has_installed: bool) -> Optional[str]:
+    def _schedule_install(self, purpose: InstallPurpose) -> Optional[str]:
         """Start the background install when allowed; return the notice for it."""
         now = self._clock()
         target = install_target(self._paths)
         if not self._status.install_allowed(now, target):
-            return self._failure_notice(now, has_installed)
+            return self._failure_notice(now, purpose)
         lock = InstallLock(self._paths.lock_file, self._clock)
         if not lock.try_acquire():
-            return None if has_installed else STILL_SETTING_UP_NOTICE
-        notice = self._install_notice(now, has_installed)
+            return STILL_SETTING_UP_NOTICE if purpose is InstallPurpose.SETUP else None
+        notice = self._install_notice(now, purpose)
         try:
             self._spawner.spawn(
                 self._install_command, self._tool_env, self._paths.log_file, self._paths.data_dir)
@@ -129,24 +172,43 @@ class HookBootstrap:
             return None
         return notice
 
-    def _install_notice(self, now: float, has_installed: bool) -> Optional[str]:
+    def _install_notice(self, now: float, purpose: InstallPurpose) -> Optional[str]:
         """Pick the one message for a started install, or None to stay quiet."""
         if self._status.has_failure():
-            return self._failure_notice(now, has_installed)
-        return UPDATE_NOTICE if has_installed else SETUP_NOTICE
+            return self._failure_notice(now, purpose)
+        if purpose is InstallPurpose.REPAIR:
+            return self._repair_notice(now)
+        return UPDATE_NOTICE if purpose is InstallPurpose.UPDATE else SETUP_NOTICE
 
-    def _failure_notice(self, now: float, has_installed: bool) -> Optional[str]:
+    def _repair_notice(self, now: float) -> Optional[str]:
+        """The rebuild notice, at most once per report interval (a day)."""
+        if not self._status.notice_due(now):
+            return None
+        self._status.mark_reported(now)
+        return REPAIR_NOTICE.format(log_file=self._paths.log_file)
+
+    def _failure_notice(self, now: float, purpose: InstallPurpose) -> Optional[str]:
         """The failure notice, at most once per report interval (a day)."""
         if not self._status.should_report(now):
             return None
         self._status.mark_reported(now)
-        template = UPDATE_FAILURE_NOTICE if has_installed else FAILURE_NOTICE
-        return template.format(log_file=self._paths.log_file)
+        return _FAILURE_TEMPLATES[purpose].format(log_file=self._paths.log_file)
 
     def _emit_messages(self, messages: List[Optional[str]]) -> None:
         lines = [message for message in messages if message]
         if lines:
             self._emit(json.dumps({"systemMessage": "\n".join(lines)}) + "\n")
+
+
+def environment_is_broken(result: CommandResult) -> bool:
+    """True when the tool's start hook failed in a way only a rebuild can fix.
+
+    The tool promises exit code 0 from ``session-hook start``, so any other
+    code means the environment cannot run it, such as a ModuleNotFoundError
+    after its base Python changed, or a Python that cannot be started at all.
+    A timeout (TIMEOUT_EXIT_CODE) is a slow run, not a broken environment.
+    """
+    return not result.succeeded and result.returncode != TIMEOUT_EXIT_CODE
 
 
 def system_message_in(output: Optional[str]) -> Optional[str]:

@@ -33,11 +33,14 @@ class ChangeReport:
 
     ``first_version`` means there is no saved version yet and there are files
     to save. ``error`` is set when the files could not be compared.
+    ``save_unavailable`` says why a save cannot work here and what to do
+    instead, such as a backend whose library is not installed.
     """
 
     changed_paths: List[str] = field(default_factory=list)
     first_version: bool = False
     error: Optional[str] = None
+    save_unavailable: Optional[str] = None
 
     @property
     def needs_save(self) -> bool:

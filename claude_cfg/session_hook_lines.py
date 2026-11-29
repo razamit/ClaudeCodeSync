@@ -67,16 +67,15 @@ def unsaved_changes_line(report: Optional[ChangeReport]) -> Optional[str]:
     if report is None or report.error:
         return None
     if report.first_version:
-        return (
-            f"{program_name()}: no version of your settings is saved yet. "
-            f"Save one with: {command_hint('save')}"
-        )
+        save_text = report.save_unavailable or f"Save one with: {command_hint('save')}"
+        return f"{program_name()}: no version of your settings is saved yet. {save_text}"
     if not report.changed_paths:
         return None
     changed = report.changed_paths
+    save_text = report.save_unavailable or f"Save them with: {command_hint('save')}"
     return (
         f"{program_name()}: {count_text(len(changed))} changed since the last saved version "
-        f"({file_list_text(changed)}). Save them with: {command_hint('save')}"
+        f"({file_list_text(changed)}). {save_text}"
     )
 
 

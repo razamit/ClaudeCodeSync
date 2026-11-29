@@ -14,7 +14,7 @@ from typing import Optional
 
 from config_history_state import Clock, read_json_file, remove_file, write_json_file
 
-# The lock goes stale after 30 minutes, longer than the 22 minutes the install
+# The lock goes stale after 30 minutes, longer than the 23 minutes the install
 # steps may take together (INSTALL_TIME_BUDGET_SECONDS in
 # config_history_installer.py), so a second install never starts mid-build.
 STALE_LOCK_SECONDS = 30 * 60
@@ -114,10 +114,16 @@ class InstallStatus:
         return not isinstance(retry_after, (int, float)) or now >= retry_after
 
     def should_report(self, now: float) -> bool:
-        content = self._read()
-        if content.get("state") != "failed":
-            return False
-        last_reported = content.get("last_reported")
+        """True when a failure is recorded and no notice was shown in the last interval."""
+        return self.has_failure() and self.notice_due(now)
+
+    def notice_due(self, now: float) -> bool:
+        """True when no notice (failure or rebuild) was shown in the last interval.
+
+        The time a notice was shown is kept across a recorded failure, so a
+        rebuild notice and the failure notice after it count as one per day.
+        """
+        last_reported = self._read().get("last_reported")
         if not isinstance(last_reported, (int, float)):
             return True
         return now - last_reported >= self._report_interval

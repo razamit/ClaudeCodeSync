@@ -29,7 +29,8 @@ from claude_cfg.sync_status import RemoteStatus
 # the remote check (3 s) and then the auto-save or change check (6 s) run one
 # after the other: 9 s, which leaves 3 s for interpreter start and imports.
 # SessionEnd runs detached from the hook, so its auto-save gets 20 s.
-# tests/test_session_hook_budgets.py checks that these numbers nest.
+# tests/test_plugin_update.py::test_start_hook_budgets_nest checks that these
+# numbers nest.
 REMOTE_TIME_LIMIT_SECONDS = 3.0
 START_AUTOSAVE_TIME_LIMIT_SECONDS = 6.0
 END_AUTOSAVE_TIME_LIMIT_SECONDS = 20.0

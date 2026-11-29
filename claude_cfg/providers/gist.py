@@ -14,6 +14,7 @@ removed from a full gist.
 
 import base64
 
+from claude_cfg.backend_library import import_backend_library
 from claude_cfg.errors import BackendLimitError
 from claude_cfg.providers.base import StorageProvider
 
@@ -36,13 +37,7 @@ LISTING_LIMIT_MESSAGE = (
 class GistProvider(StorageProvider):
 
     def __init__(self, cfg: dict) -> None:
-        try:
-            import requests
-        except ImportError:
-            raise ImportError(
-                "requests required for Gist. Install: pip install claude-cfg[gist]"
-            )
-        self._requests = requests
+        self._requests = import_backend_library("gist")
         gist_cfg = cfg.get("gist", {})
         self._token = gist_cfg["token"]
         self._gist_id = gist_cfg.get("gist_id", "")

@@ -153,12 +153,19 @@ def undo_command(
         help="Put the files back now and leave MCP server changes for a later undo "
         "from a normal terminal.",
     ),
+    earlier: bool = typer.Option(
+        False,
+        "--earlier",
+        help="When the most recent pull was already undone, revert the newest earlier "
+        "pull that was not.",
+    ),
     show_all: bool = ALL_OPTION,
 ) -> None:
-    """Revert the most recent pull that has not been undone."""
+    """Revert the most recent pull. If it was already undone, nothing changes
+    unless you pass --earlier."""
     with reported_errors():
         try:
-            result = core.undo(force=force, files_only=files_only)
+            result = core.undo(force=force, files_only=files_only, earlier=earlier)
         except UndoConflictError as conflict:
             print_undo_conflicts(conflict.changed_files, show_all)
             raise

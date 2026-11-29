@@ -1,17 +1,12 @@
+from claude_cfg.backend_library import import_backend_library
 from claude_cfg.providers.base import StorageProvider
 
 
 class S3Provider(StorageProvider):
 
     def __init__(self, cfg: dict) -> None:
-        try:
-            import boto3
-        except ImportError:
-            raise ImportError(
-                "boto3 required for S3/R2. Install: pip install claude-cfg[s3]"
-            )
-
         storage = cfg["storage"]
+        boto3 = import_backend_library(storage)
         backend_cfg = cfg.get(storage, {})
 
         kwargs = {

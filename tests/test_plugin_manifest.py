@@ -210,8 +210,9 @@ def test_history_description_stays_short_and_scoped_to_claude_code():
     description = parse_frontmatter(SKILLS_DIR / "history" / "SKILL.md")["description"]
     assert len(description) <= 250, len(description)
     for topic in ("Claude Code config in ~/.claude", "settings", "hooks", "skills", "agents",
-                  "commands", "MCP servers", "CLAUDE.md", "changed", "versions"):
+                  "commands", "CLAUDE.md", "changed", "versions"):
         assert topic in description
+    assert "MCP" not in description, "MCP sync is off in the plugin's default config"
     assert "stopped working after a config change" not in description
     assert "Claude Code misbehaves after a change to it" in description
 

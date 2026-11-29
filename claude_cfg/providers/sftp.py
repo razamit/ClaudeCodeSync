@@ -1,18 +1,14 @@
 import io
 from pathlib import PurePosixPath
 
+from claude_cfg.backend_library import import_backend_library
 from claude_cfg.providers.base import StorageProvider
 
 
 class SFTPProvider(StorageProvider):
 
     def __init__(self, cfg: dict) -> None:
-        try:
-            import paramiko
-        except ImportError:
-            raise ImportError(
-                "paramiko required for SFTP. Install: pip install claude-cfg[sftp]"
-            )
+        paramiko = import_backend_library("sftp")
         sftp_cfg = cfg.get("sftp", {})
         self._remote_root = sftp_cfg["remote_path"].rstrip("/")
 

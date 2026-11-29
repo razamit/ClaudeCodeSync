@@ -65,9 +65,10 @@ def test_marker_match_with_silent_tool_prints_nothing(plugin_env):
     assert run_main(plugin_env, "start") == ""
 
 
-def test_failing_start_hook_prints_nothing_and_logs(plugin_env):
+def test_timed_out_start_hook_prints_nothing_and_logs(plugin_env):
+    """A failure other than a timeout rebuilds the environment: test_plugin_repair.py."""
     paths = install_environment(plugin_env)
-    runner = FakeRunner(lambda args: CommandResult(1, "partial", "Traceback: broken"))
+    runner = FakeRunner(lambda args: CommandResult(124, "partial", "timed out: broken"))
     assert run_main(plugin_env, "start", runner=runner) == ""
     assert "broken" in Path(paths.log_file).read_text()
 
@@ -209,7 +210,8 @@ def test_install_with_pip_writes_marker_pointer_and_saves_first_version(plugin_e
     assert commands[1][:4] == [python, "-I", "-m", "pip"]
     constraints = os.path.join(paths.staging_dir, "scripts", "plugin-constraints.txt")
     assert commands[1][-3:] == ["--constraint", constraints, paths.staging_dir]
-    assert commands[2] == [python, "-I", "-m", "claude_cfg", "session-hook", "start"]
+    assert commands[2] == [python, "-I", "-m", "claude_cfg", "--version"]
+    assert commands[3] == [python, "-I", "-m", "claude_cfg", "session-hook", "start"]
     assert observed["staged_pyproject"] and not observed["staged_tests"]
     assert json.loads(Path(paths.marker_file).read_text()) == {
         "version": PLUGIN_VERSION, "plugin_root": paths.plugin_root, "environment": environment}

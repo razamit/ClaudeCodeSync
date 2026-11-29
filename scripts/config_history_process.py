@@ -16,6 +16,10 @@ from config_history_state import PROGRAM_NAME
 
 # Environment variables that would point a child Python at the wrong packages.
 _PYTHON_PATH_VARIABLES = ("PYTHONPATH", "PYTHONHOME")
+# The exit codes SubprocessRunner reports for a command that ran too long and
+# for one that could not be started, as the shell's timeout and exec do.
+TIMEOUT_EXIT_CODE = 124
+NOT_STARTED_EXIT_CODE = 127
 
 
 @dataclass(frozen=True)
@@ -62,9 +66,9 @@ class SubprocessRunner:
                 timeout=timeout,
             )
         except subprocess.TimeoutExpired:
-            return CommandResult(124, "", "timed out after {} seconds".format(timeout))
+            return CommandResult(TIMEOUT_EXIT_CODE, "", "timed out after {} seconds".format(timeout))
         except OSError as error:
-            return CommandResult(127, "", str(error))
+            return CommandResult(NOT_STARTED_EXIT_CODE, "", str(error))
         return CommandResult(completed.returncode, completed.stdout, completed.stderr)
 
 

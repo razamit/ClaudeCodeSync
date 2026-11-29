@@ -4,11 +4,14 @@ Both always exit 0 and never prompt. ``start`` prints nothing or one JSON
 line; ``end`` prints nothing. See :mod:`claude_cfg.session_hook_manager`.
 """
 
+from dataclasses import replace
+
 import typer
 
 from claude_cfg import core
-from claude_cfg.autosave_manager import AutoSaveResult
+from claude_cfg.autosave_manager import AutoSaveResult, ChangeReport
 from claude_cfg.autosave_setup import build_autosave_manager, detect_local_changes
+from claude_cfg.backend_library import missing_backend_library, save_unavailable_text
 from claude_cfg.default_history import load_or_create_config
 from claude_cfg.providers import get_provider
 from claude_cfg.session_hook_manager import (
@@ -35,11 +38,21 @@ def _run_autosave(cfg: dict) -> AutoSaveResult:
     return build_autosave_manager(cfg, provider_factory=lambda c: get_provider(c)).run()
 
 
+def _detect_changes(cfg: dict) -> ChangeReport:
+    """The local changes, and why a save cannot work here when the backend's
+    library is missing, so the notice never suggests a save that would fail."""
+    report = detect_local_changes(cfg)
+    library = missing_backend_library(cfg)
+    if library is None:
+        return report
+    return replace(report, save_unavailable=save_unavailable_text(cfg["storage"], library))
+
+
 def build_session_hook_manager() -> SessionHookManager:
     actions = SessionHookActions(
         load_config=load_or_create_config,
         run_autosave=_run_autosave,
-        detect_changes=detect_local_changes,
+        detect_changes=_detect_changes,
         check_remote=_check_remote,
     )
     return SessionHookManager(actions, TIME_LIMITS)

@@ -1,6 +1,6 @@
 ---
 name: history
-description: Saved versions of the user's Claude Code config in ~/.claude (settings, hooks, skills, agents, commands, MCP servers, CLAUDE.md). Use when they ask what changed in it, when Claude Code misbehaves after a change to it, or to see or save versions.
+description: Saved versions of the user's Claude Code config in ~/.claude (settings, hooks, skills, agents, commands, CLAUDE.md). Use when they ask what changed in it, when Claude Code misbehaves after a change to it, or to see or save versions.
 argument-hint: "[a question, or save and a label]"
 allowed-tools:
   - Bash(config-history history)

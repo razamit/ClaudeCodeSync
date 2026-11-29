@@ -35,6 +35,7 @@ MANIFEST_NAME = "backup-manifest.json"
 PRIVATE_FOLDER_MODE = 0o700
 FILES_FOLDER = "files"
 DEFAULT_KEEP = 10
+NOTHING_TO_UNDO_MESSAGE = "There is no pull to undo."
 _FOLDER_NAME_RE = re.compile(r"^(\d{8}T\d{6}Z)(?:-(\d+))?$")
 
 
@@ -113,6 +114,15 @@ def make_private_folder(folder: Path) -> None:
         os.chmod(folder, PRIVATE_FOLDER_MODE)
 
 
+def has_part_to_undo(record: BackupRecord) -> bool:
+    """True unless the pull's files and MCP servers were both put back.
+
+    A 0.2 backup (no manifest) counts, so undo can explain why it cannot use it.
+    """
+    manifest = record.manifest
+    return manifest is None or manifest.undone_at is None or manifest.mcp_undo_pending
+
+
 def _folder_sort_key(path: Path) -> tuple[str, int]:
     match = _FOLDER_NAME_RE.match(path.name)
     return (match.group(1), int(match.group(2) or 1)) if match else ("", 0)
@@ -172,13 +182,19 @@ class BackupManager:
             for folder in sorted(folders, key=_folder_sort_key, reverse=True)
         ]
 
+    def most_recent(self) -> BackupRecord:
+        """The newest backup, whether or not it was undone."""
+        backups = self.list_backups()
+        if not backups:
+            raise NothingToUndoError(NOTHING_TO_UNDO_MESSAGE)
+        return backups[0]
+
     def latest_not_undone(self) -> BackupRecord:
-        """The newest backup with a part still to undo."""
+        """The newest backup with a part still to undo, however old."""
         for record in self.list_backups():
-            manifest = record.manifest
-            if manifest is None or manifest.undone_at is None or manifest.mcp_undo_pending:
+            if has_part_to_undo(record):
                 return record
-        raise NothingToUndoError("There is no pull to undo.")
+        raise NothingToUndoError(NOTHING_TO_UNDO_MESSAGE)
 
     def mark_undone(self, record: BackupRecord, mcp_reverted: bool = True) -> None:
         """Record that the files were put back, and the MCP servers too unless

@@ -106,7 +106,9 @@ def test_undo_command_round_trip_and_conflict(pushed):
     assert forced.exit_code == 0, forced.output
     assert (claude_dir() / "skills/extra.md").read_text() == "x"
     assert (claude_dir() / "CLAUDE.md").read_text() == "# edited"
-    assert "There is no pull to undo" in _invoke("undo").output
+    again = " ".join(_invoke("undo").output.split())
+    assert "The most recent pull, of snapshot #1" in again and "was already undone" in again
+    assert "There is no earlier pull left to undo." in again
 
 
 def test_status_command(pushed):

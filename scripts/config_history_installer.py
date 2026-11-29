@@ -3,9 +3,10 @@
 Stdlib only and compatible with Python 3.9. Builds a new private virtual
 environment beside the one in use, installs the claude_cfg package from a
 copy of the plugin root with the pinned versions in
-scripts/plugin-constraints.txt, and only then switches the marker and the
-pointer file to it. Until that switch the existing environment keeps
-working; a failed build is deleted and leaves it untouched. The command
+scripts/plugin-constraints.txt, checks that the new environment's Python can
+start the tool, and only then switches the marker and the pointer file to
+it. Until that switch the existing environment keeps working; a failed build
+or check is deleted and leaves it untouched. The command
 runner, clock and executable lookup are injected so tests never create a
 real environment or run pip.
 """
@@ -17,7 +18,12 @@ import shutil
 from typing import Callable, List, Mapping, Optional, Sequence
 
 from config_history_install_records import InstallStatus
-from config_history_process import CommandResult, session_hook_command, tool_environment
+from config_history_process import (
+    TIMEOUT_EXIT_CODE,
+    CommandResult,
+    session_hook_command,
+    tool_environment,
+)
 from config_history_state import (
     BootstrapPaths,
     Clock,
@@ -29,12 +35,14 @@ from config_history_state import (
     write_pointer_file,
 )
 
-# Together 22 minutes, below the 30-minute stale time of the install lock
+# Together 23 minutes, below the 30-minute stale time of the install lock
 # (STALE_LOCK_SECONDS in config_history_install_records.py).
 VENV_TIMEOUT_SECONDS = 300
 PIP_TIMEOUT_SECONDS = 900
+START_CHECK_TIMEOUT_SECONDS = 60
 FIRST_SAVE_TIMEOUT_SECONDS = 120
-INSTALL_TIME_BUDGET_SECONDS = VENV_TIMEOUT_SECONDS + PIP_TIMEOUT_SECONDS + FIRST_SAVE_TIMEOUT_SECONDS
+INSTALL_TIME_BUDGET_SECONDS = (VENV_TIMEOUT_SECONDS + PIP_TIMEOUT_SECONDS
+                               + START_CHECK_TIMEOUT_SECONDS + FIRST_SAVE_TIMEOUT_SECONDS)
 CONSTRAINTS_FILE = os.path.join("scripts", "plugin-constraints.txt")
 
 # Folders left out of the build copy: version control, local environments,
@@ -108,6 +116,8 @@ class PluginInstaller:
             self._run_step("create the environment", self._venv_command(environment), VENV_TIMEOUT_SECONDS)
             self._run_step("install the package with pip",
                            self._pip_install_command(environment), PIP_TIMEOUT_SECONDS)
+        self._run_step("start the tool in the new environment",
+                       self._start_check_command(environment), START_CHECK_TIMEOUT_SECONDS)
 
     def _stage_source(self) -> None:
         """Copy the plugin root so the build never writes into the plugin folder."""
@@ -152,11 +162,25 @@ class PluginInstaller:
                  "--disable-pip-version-check", "--no-input"]
                 + self._constraint_arguments() + [self._paths.staging_dir])
 
+    def _start_check_command(self, environment: str) -> List[str]:
+        """Imports the tool and its dependencies without touching any config."""
+        return [self._paths.environment_python(environment), "-I", "-m", "claude_cfg", "--version"]
+
     def _save_first_version(self, environment: str) -> None:
-        """Run the start hook once so the first version is saved right away."""
+        """Run the start hook once so the first version is saved right away.
+
+        The tool promises exit code 0 here, so another code (not a timeout)
+        means the new environment cannot run the session hook. That is
+        recorded as a failed install, so the start hook's rebuilds back off
+        instead of starting a new build at every session.
+        """
         python = self._paths.environment_python(environment)
         args: Sequence[str] = session_hook_command(python, "start")
         result = self._runner.run(args, env=self._env, timeout=FIRST_SAVE_TIMEOUT_SECONDS)
-        if not result.succeeded:
-            self._log("first save failed (exit code {})".format(result.returncode))
-            self._log_output(result)
+        if result.succeeded:
+            return
+        self._log("first save failed (exit code {})".format(result.returncode))
+        self._log_output(result)
+        if result.returncode != TIMEOUT_EXIT_CODE:
+            reason = "the first save failed in the new environment (exit code {})".format(result.returncode)
+            self._status.record_failure(reason, self._clock(), install_target(self._paths))

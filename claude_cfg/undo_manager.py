@@ -1,5 +1,8 @@
 """Reverting the most recent pull from its backup.
 
+Which pull that is, and what ``--earlier`` changes, is decided in
+:mod:`claude_cfg.undo_selection`.
+
 When the pull changed MCP servers, the ``claude mcp`` preflight runs before
 anything is touched, and a failing preflight refuses the whole undo. With
 ``files_only`` the files are put back and the MCP part stays pending in the
@@ -12,6 +15,7 @@ from pathlib import Path
 from typing import Optional
 
 from claude_cfg.backup_manager import BackupManager, BackupManifest, BackupRecord
+from claude_cfg.command_wording import CommandWording, wording_for
 from claude_cfg.content_hashing import file_sha256
 from claude_cfg.errors import (
     LegacyBackupError,
@@ -30,6 +34,7 @@ from claude_cfg.program_name import (
 )
 from claude_cfg.restore_writer import SafeDeleter, write_inside
 from claude_cfg.sync_state import SyncStateStore
+from claude_cfg.undo_selection import UndoTargetSelector
 
 
 def force_undo_text() -> str:
@@ -77,21 +82,26 @@ class UndoManager:
         target_dir: Path,
         state_store: SyncStateStore,
         mcp_manager: Optional[McpServerSyncManager] = None,
+        wording: Optional[CommandWording] = None,
     ) -> None:
         self._backups = backups
         self._target_dir = target_dir
         self._state_store = state_store
         self._mcp_manager = mcp_manager
+        self._selector = UndoTargetSelector(backups, wording or wording_for(None))
 
-    def undo(self, force: bool = False, files_only: bool = False) -> UndoResult:
-        """Revert the newest pull that has something left to undo.
+    def undo(self, force: bool = False, files_only: bool = False, earlier: bool = False) -> UndoResult:
+        """Revert the most recent pull, or with ``earlier`` the newest pull
+        that has something left to undo (see :mod:`claude_cfg.undo_selection`).
 
-        Raises :class:`UndoConflictError` when a file changed after the pull,
+        Raises :class:`AlreadyUndoneError` when the most recent pull was
+        already undone and ``earlier`` is not set,
+        :class:`UndoConflictError` when a file changed after the pull,
         unless ``force`` is set, :class:`McpUndoBlockedError` when MCP servers
         need putting back and cannot be here, unless ``files_only`` is set,
         and :class:`LegacyBackupError` for a backup made by claude-cfg 0.2.
         """
-        record = self._backups.latest_not_undone()
+        record = self._selector.select(earlier)
         manifest = self._require_manifest(record)
         self._require_same_target(manifest)
         if manifest.mcp_undo_pending:

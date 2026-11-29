@@ -1,9 +1,21 @@
 ---
 name: undo
-description: Undo the last config-history restore.
+description: Undo the most recent config-history restore.
 disable-model-invocation: true
 ---
 
-Run `config-history undo` and nothing else. It changes files in the user's Claude Code config, so it is not pre-approved: Claude Code asks the user for permission before it runs. If the user declines, stop.
+What the user asked for, which may be empty: $ARGUMENTS
 
-Show the output to the user as it is, without adding commentary. If it succeeded, tell the user to restart Claude Code so the settings load. If the command fails, show its output and stop.
+Run `config-history undo`. It changes files in the user's Claude Code config, so it is not pre-approved: Claude Code asks the user for permission before it runs. If the user declines, stop.
+
+It reverts only the most recent restore. If that restore was already undone, it changes nothing, says so and may name an earlier restore that could still be undone. Show that output as it is and stop. Never go further back on your own.
+
+Run `config-history undo --earlier` only when the user asks in so many words to undo that earlier restore, and only after these steps:
+
+1. Show which restore it is: the version and when it was restored, as the last `config-history undo` output named it.
+2. Ask: "Undo this earlier restore now?" Then stop and wait for the answer.
+3. Go on only after a clear yes. A vague answer, another question, or no answer means nothing is undone: say that nothing was changed and stop.
+
+Claude Code's permission prompt for that command is a second check, never a replacement for this confirmation.
+
+Show the output to the user as it is, without adding commentary. If an undo succeeded, tell the user to restart Claude Code so the settings load. If a command fails, show its output and stop. Run no other commands.
