@@ -90,9 +90,12 @@ def prepare_pull(
 
     Local extras (and so exact deletes) are looked for only in roots that
     both the snapshot's tracked list and ``fallback_tracked`` (this machine's
-    config, expanded the way push expands it) name. Roots only the snapshot
-    names are still written to, but never deleted from. Snapshots older than
-    schema v4 have no list, so the local one is used for both. With a
+    config, expanded the way push expands it) name. Inside roots only the
+    snapshot names, nothing is ever deleted, and a member is written only
+    when the planner's member policy lets it through (a folder the snapshot
+    tracks, a default entry, or a file a reference could add today; see
+    :mod:`claude_cfg.restore_member_policy`). Snapshots older than schema v4
+    have no list, so the local one is used for both. With a
     ``selection`` only the members it covers are planned and MCP servers are
     left out.
     """

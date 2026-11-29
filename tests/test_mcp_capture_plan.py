@@ -143,3 +143,17 @@ def test_plain_extraction_skips_external_members(tmp_path):
         archive.writestr(snap.MANIFEST_NAME, "{}")
     assert snap.extract_zip(buffer.getvalue(), tmp_path / "out") == ["CLAUDE.md"]
     assert not (tmp_path / "out" / "_external").exists()
+
+
+def test_an_mcp_server_change_alone_asks_for_an_auto_save(claude_md):
+    """The server list is not a file the next save lists from the folder, so
+    the auto-save check must keep it among the changes on its own."""
+    from claude_cfg.autosave_setup import detect_local_changes
+
+    write_claude_json({"files": stdio_server()})
+    core.push("m", MCP_CFG, MemoryProvider())
+    assert not detect_local_changes(MCP_CFG).needs_save
+    write_claude_json({"files": stdio_server(key="rotated")})
+    report = detect_local_changes(MCP_CFG)
+    assert report.changed_paths == [MCP_SERVERS_MEMBER]
+    assert report.needs_save

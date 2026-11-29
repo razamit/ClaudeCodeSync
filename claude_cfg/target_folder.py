@@ -1,8 +1,9 @@
 """Looking at the folder a restore writes into, before anything is written.
 
-The restore planner asks four questions about each snapshot file: how is it
+The restore planner asks five questions about each snapshot file: how is it
 already spelled on disk, does writing it go through a symlink that leaves the
-folder, does such a symlink lead onto an excluded path inside it, and does a
+folder, does such a symlink lead onto an excluded path inside it, or onto a
+file a reference could never add (live history, a log, a cache), and does a
 file sit where a folder should be (or the reverse).
 """
 
@@ -11,6 +12,8 @@ from pathlib import Path
 from typing import Optional
 
 from claude_cfg.exclusion_filter import is_excluded
+from claude_cfg.file_references import is_denied_for_reference
+from claude_cfg.path_identity import path_identity
 from claude_cfg.path_matching import PathMatcher
 
 
@@ -88,6 +91,21 @@ class TargetFolderInspector:
             return None
         landing = resolved.relative_to(self._base).as_posix()
         return landing if is_excluded(landing) else None
+
+    def denied_destination(self, relative_path: str) -> Optional[str]:
+        """Where writing this file would really land, when a symlink on the
+        way leads it onto another path that the deny list names
+        (:func:`claude_cfg.file_references.is_denied_for_reference`), such as
+        ``history.jsonl``. Save judges a referenced file by the path it
+        resolves to in the same way. None when the write lands on the file's
+        own path, on an allowed path, or outside the folder."""
+        resolved = (self._target_dir / relative_path).resolve()
+        if not resolved.is_relative_to(self._base):
+            return None
+        landing = resolved.relative_to(self._base).as_posix()
+        if path_identity(landing) == path_identity(relative_path):
+            return None
+        return landing if is_denied_for_reference(landing, windows=False) else None
 
     def shape_conflict(self, relative_path: str) -> Optional[str]:
         """Why a file cannot be written here, when a folder or file is in the way."""

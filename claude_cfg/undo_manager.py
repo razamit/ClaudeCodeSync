@@ -74,6 +74,10 @@ class UndoResult:
     restored_at: Optional[str] = None
     # The pull never changed the sync state (partial, or from another history).
     sync_state_untouched: bool = False
+    # Put-back files whose earlier permissions could not be set again.
+    modes_not_restored: list[str] = field(default_factory=list)
+    # Files the pull created that undo could not remove; they are still there.
+    not_removed: list[str] = field(default_factory=list)
 
 
 class UndoManager:
@@ -242,7 +246,8 @@ class UndoManager:
             saved = record.files_dir / relative_path
             if saved.is_file():
                 write_inside(self._target_dir, base, relative_path, saved.read_bytes())
-                shutil.copymode(saved, self._target_dir / relative_path)
+                if not _copy_mode(saved, self._target_dir / relative_path):
+                    result.modes_not_restored.append(relative_path)
                 result.restored.append(relative_path)
 
     def _revert_mcp_servers(self, manifest: BackupManifest, result: UndoResult) -> None:
@@ -257,3 +262,20 @@ class UndoManager:
         for relative_path in manifest.created:
             if deleter.delete(relative_path):
                 result.removed.append(relative_path)
+            elif _still_there(self._target_dir / relative_path):
+                result.not_removed.append(relative_path)
+
+
+def _copy_mode(source: Path, destination: Path) -> bool:
+    """Give ``destination`` the permission bits of ``source``. False when the
+    file system refused (some network and FUSE mounts do); the bytes are
+    already back either way, so undo carries on and reports the file."""
+    try:
+        shutil.copymode(source, destination)
+    except OSError:
+        return False
+    return True
+
+
+def _still_there(path: Path) -> bool:
+    return path.exists() or path.is_symlink()

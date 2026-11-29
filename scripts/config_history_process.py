@@ -20,6 +20,33 @@ _PYTHON_PATH_VARIABLES = ("PYTHONPATH", "PYTHONHOME")
 # for one that could not be started, as the shell's timeout and exec do.
 TIMEOUT_EXIT_CODE = 124
 NOT_STARTED_EXIT_CODE = 127
+# POSIX signals that stop a command from outside: SIGHUP (the terminal
+# closed), SIGINT (Ctrl+C), SIGKILL (killed, as when the computer slept or
+# the shell was closed) and SIGTERM (asked to stop). subprocess reports a
+# command a signal ended as the negative signal number. Any other signal,
+# such as SIGSEGV or SIGABRT from a crashing native module, says the
+# environment is broken. (macOS also sends SIGKILL to a program whose code
+# signature is invalid; that exit code looks the same as a kill from outside,
+# so it is still taken as interrupted.)
+INTERRUPTING_SIGNALS = frozenset({1, 2, 9, 15})
+# STATUS_CONTROL_C_EXIT, the exit code Windows gives a process ended by
+# Ctrl+C or by closing its console. subprocess reads it with
+# GetExitCodeProcess, which CPython returns as an unsigned number, so it
+# arrives as this positive value.
+WINDOWS_CONTROL_C_EXIT = 0xC000013A
+
+
+def was_interrupted(returncode: int, windows: Optional[bool] = None) -> bool:
+    """True when a command with this exit code was stopped from outside
+    rather than failing by itself: it ran too long, or one of the
+    :data:`INTERRUPTING_SIGNALS` ended it (on Windows, Ctrl+C or a closed
+    console). ``windows`` defaults to whether this system is Windows."""
+    if returncode == TIMEOUT_EXIT_CODE:
+        return True
+    windows = os.name == "nt" if windows is None else windows
+    if windows:
+        return returncode == WINDOWS_CONTROL_C_EXIT
+    return returncode < 0 and -returncode in INTERRUPTING_SIGNALS
 
 
 @dataclass(frozen=True)
@@ -34,11 +61,10 @@ class CommandResult:
 
     @property
     def interrupted(self) -> bool:
-        """True when the command was stopped from outside rather than failing
-        by itself: it ran too long, or a signal killed it (a negative code,
-        such as -9 when the computer went to sleep or the user's shell was
-        closed). Neither says anything about the environment it ran in."""
-        return self.returncode == TIMEOUT_EXIT_CODE or self.returncode < 0
+        """True when the command was stopped from outside (see
+        :func:`was_interrupted`). That says nothing about the environment
+        it ran in."""
+        return was_interrupted(self.returncode)
 
 
 def tool_environment(env: Mapping[str, str]) -> dict:

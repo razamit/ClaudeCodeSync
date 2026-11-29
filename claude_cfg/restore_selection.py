@@ -3,10 +3,14 @@
 Each value is a file or a folder inside the snapshot, such as
 ``settings.json`` or ``skills/demo/``. A value without a trailing ``/``
 matches a file of that name or every file under a folder of that name; with
-one it matches the folder only. Values pass the same safety rule as tracked
-roots (no absolute path, no ``..``), and names match with the restore code's
-own rules (:class:`claude_cfg.path_matching.PathMatcher`), so case is folded
-only on a disk that ignores case.
+one it matches the folder only. Values are split into names the way restore
+splits member names (:func:`claude_cfg.snapshot_names.member_name_parts`),
+so on macOS and Linux a backslash or a trailing space is part of a name and
+``--only "commands/a\\b.md"`` selects that file. No absolute path and no
+``..`` are accepted; ``.`` and empty parts are dropped, so ``./-name`` names a
+file that starts with a dash. Names match with the restore code's own rules
+(:class:`claude_cfg.path_matching.PathMatcher`), so case is folded only on a
+disk that ignores case.
 
 Members outside the Claude folder (``_external/``, the MCP server list) are
 never part of a partial restore. A partial restore cannot be exact, since
@@ -14,6 +18,7 @@ exact removes files the user did not name.
 """
 
 import difflib
+import re
 from dataclasses import dataclass
 from typing import Iterable, List, Optional, Sequence, Set, Tuple
 
@@ -21,7 +26,7 @@ from claude_cfg.display_text import printable_text
 from claude_cfg.errors import RestoreSelectionError
 from claude_cfg.external_members import is_external_member
 from claude_cfg.path_matching import PathMatcher
-from claude_cfg.tracked_files import normalize_root
+from claude_cfg.snapshot_names import member_name_parts
 
 NEAR_MATCH_COUNT = 5
 NEAR_MATCH_CUTOFF = 0.5
@@ -43,17 +48,19 @@ def _refuse_option_looking(value: str) -> None:
         )
 
 
-def _cleaned_value(value: str) -> str:
+def _cleaned_value(value: str, windows: Optional[bool] = None) -> str:
     """A value as ``root`` or ``root/``, or an error when it is unsafe."""
     _refuse_option_looking(value)
-    root = normalize_root(value)
-    if root is None:
+    parts = member_name_parts(value, windows)
+    names = [part for part in parts if part not in ("", ".")]
+    absolute = parts[0] == "" or re.match(r"^[A-Za-z]:", value) is not None
+    if absolute or ".." in parts or not names:
         raise RestoreSelectionError(
             f"--only {value!r} is not a path inside the version. Use a relative path "
             "such as settings.json or skills/demo/, without '..' and not starting with '/'."
         )
-    is_folder = value.strip().replace("\\", "/").endswith("/")
-    return root + "/" if is_folder else root
+    is_folder = len(parts) > 1 and parts[-1] == ""
+    return "/".join(names) + ("/" if is_folder else "")
 
 
 @dataclass(frozen=True)
@@ -64,17 +71,18 @@ class RestoreSelection:
 
     @classmethod
     def from_values(
-        cls, values: Optional[Sequence[str]], exact: bool = False
+        cls, values: Optional[Sequence[str]], exact: bool = False, windows: Optional[bool] = None
     ) -> Optional["RestoreSelection"]:
         """None when no ``--only`` was given. Raises before anything is fetched
-        when a value is unsafe or ``exact`` is also set."""
+        when a value is unsafe or ``exact`` is also set. ``windows`` says how
+        to split names, as in :func:`claude_cfg.snapshot_names.member_name_parts`."""
         if not values:
             return None
         if exact:
             raise RestoreSelectionError(EXACT_REFUSED_MESSAGE)
         cleaned: List[str] = []
         for value in values:
-            path = _cleaned_value(value)
+            path = _cleaned_value(value, windows)
             if path not in cleaned:
                 cleaned.append(path)
         return cls(tuple(cleaned))

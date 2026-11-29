@@ -26,7 +26,7 @@ from claude_cfg.paths import claude_dir, history_dir
 from claude_cfg.providers.local import LocalProvider
 from claude_cfg.restore_member_policy import NOT_TRACKED_REASON
 from tests.memory_provider import MemoryProvider
-from tests.sync_helpers import push_from_other_machine, write_files
+from tests.sync_helpers import store_raw_zip, write_files, zip_from_an_earlier_build
 
 runner = CliRunner()
 MARKETPLACE_FILE = "plugins/marketplaces/acme/agents/helper.md"
@@ -70,15 +70,16 @@ def test_symlink_into_an_excluded_folder_is_left_untouched_everywhere(symlinked_
 
 
 def snapshot_from_an_earlier_build(provider):
-    """What an earlier build saved when a deny rule named history and stats."""
-    write_files(claude_dir(), {
+    """What an earlier build saved when a deny rule named history and stats.
+
+    Earlier builds stored 0o600 for every entry, so no member carries an
+    execute bit; ``tools/check`` is a script by its ``#!`` line alone.
+    """
+    files = {
         "settings.json": '{"v": 1}', "history.jsonl": "old prompts", "stats-cache.json": "old",
         "hooks/notify.sh": "#!/bin/sh", "tools/check": "#!/bin/sh", "notes.txt": "old notes",
-    })
-    os.chmod(claude_dir() / "tools/check", 0o755)
-    tracked = ["settings.json", "history.jsonl", "stats-cache.json", "hooks/notify.sh",
-               "tools/check", "notes.txt"]
-    push_from_other_machine(provider, claude_dir(), tracked, "earlier build")
+    }
+    store_raw_zip(provider, zip_from_an_earlier_build(files, list(files)))
     write_files(claude_dir(), {
         "settings.json": '{"v": 2}', "history.jsonl": "live prompts", "stats-cache.json": "live",
         "hooks/notify.sh": "#!/bin/sh\n# edited", "tools/check": "#!/bin/sh\n# edited",
@@ -94,9 +95,7 @@ def test_files_a_reference_could_not_add_today_are_left_untouched():
     snapshot_from_an_earlier_build(provider)
     plan = core.prepare_pull(1, CFG, provider).plan
     held_back = ["history.jsonl", "stats-cache.json", "notes.txt"]
-    expected = ["hooks/notify.sh", "settings.json"]
-    # Windows stores no execute bit, so there the extensionless script is held back too.
-    (held_back if sys.platform == "win32" else expected).append("tools/check")
+    expected = ["hooks/notify.sh", "settings.json", "tools/check"]
     assert plan.left_untouched == {name: NOT_TRACKED_REASON for name in held_back}
     assert sorted(plan.to_overwrite) == sorted(expected)
     core.pull(1, CFG, provider)

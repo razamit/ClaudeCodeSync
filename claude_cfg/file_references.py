@@ -12,13 +12,17 @@ Three rules keep a reference from capturing what it should not:
   a source of references. A path named in an allow, deny or ask rule is being
   fenced off, not asked to be saved.
 * A reference adds only a script or a Markdown file (see
-  :data:`REFERENCE_RULES`): a file with an execute bit, a script extension or
-  ``.md``, or one inside a top-level ``hooks/``, ``scripts/`` or ``bin/``
-  folder. A hook's own output file, such as a log of every shell command,
-  is none of these, so a hook command that names it does not capture it.
+  :data:`REFERENCE_RULES`): a file with a script extension, one that starts
+  with ``#!``, a ``.md`` file, or one inside a top-level ``hooks/``,
+  ``scripts/`` or ``bin/`` folder. The execute bit decides nothing, since
+  some file systems mark every file executable.
 * A reference never adds what the deny list names: session history, caches,
-  logs, machine state, or anything the exclusion filter already excludes.
-  The deny list wins over the allow list.
+  logs, machine state, secrets (``.env`` files, ``.pem`` and ``.key``
+  files), or anything the exclusion filter already excludes. The deny list
+  wins over the allow list.
+* A path a command writes its output to (right after ``>``, ``>>`` or
+  ``tee``) is not a reference, so a hook's own log of every shell command
+  is not captured even inside ``hooks/``.
 
 A referenced symlink is judged by its own name and by the file it resolves
 to, and both must pass. A tracked root can still name any file on purpose.
@@ -28,60 +32,80 @@ import json
 import os
 import posixpath
 import re
-import stat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import FrozenSet, Optional, Tuple
 
 from claude_cfg.exclusion_filter import is_excluded
-from claude_cfg.file_modes import modes_supported
 from claude_cfg.path_identity import path_identity
 from claude_cfg.paths import CLAUDE_TOKEN
+from claude_cfg.snapshot_names import platform_relative_path
 
 _SEPARATORS = r"[/\\]+"
 
 # Settings files whose ``permissions`` section is not scanned for references.
 SETTINGS_FILE_NAMES = frozenset({"settings.json", "settings.local.json"})
 PERMISSIONS_KEY = "permissions"
+# The first bytes of a file that runs through an interpreter line.
+SHEBANG = b"#!"
+# Text right before a reference that makes it the target of an output
+# redirection: ``>``, ``>>`` or ``tee`` (with an optional ``-a``), then an
+# optional opening quote, escaped the way JSON escapes it or not.
+_OUTPUT_TARGET_BEFORE = re.compile(r"""(?:>|\btee(?:\s+-a)?)\s*(?:\\?["'])?$""")
+# How far back to look for a redirection before a reference.
+_OUTPUT_TARGET_LOOKBACK = 32
 
 
 @dataclass(frozen=True)
 class ReferenceRules:
-    """What a reference may add (any one ``allowed_*`` rule) and what it
-    never adds (every ``denied_*`` rule, checked first). Names and folders
-    are compared by path identity, so case and trailing dots or spaces do
-    not matter."""
+    """What a reference may add (a script, a document or a file in a tooling
+    folder) and what it never adds (every ``denied_*`` rule, checked first).
+    Names and folders are compared by path identity, so case and trailing
+    dots or spaces do not matter."""
 
-    allowed_extensions: FrozenSet[str]
+    script_extensions: FrozenSet[str]
+    document_extensions: FrozenSet[str]
     allowed_top_folders: FrozenSet[str]
     denied_names: FrozenSet[str]
     denied_name_prefixes: Tuple[str, ...]
     denied_suffixes: Tuple[str, ...]
     denied_top_folders: FrozenSet[str]
 
+    @property
+    def allowed_extensions(self) -> FrozenSet[str]:
+        return self.script_extensions | self.document_extensions
+
 
 REFERENCE_RULES = ReferenceRules(
-    allowed_extensions=frozenset({
+    script_extensions=frozenset({
         ".sh", ".bash", ".zsh", ".fish", ".py", ".js", ".mjs", ".cjs", ".ts", ".rb",
-        ".pl", ".php", ".ps1", ".bat", ".cmd", ".md",
+        ".pl", ".php", ".ps1", ".bat", ".cmd",
     }),
+    document_extensions=frozenset({".md"}),
     allowed_top_folders=frozenset({"hooks", "scripts", "bin"}),
     denied_names=frozenset({
         "stats-cache.json", "settings.local.json", ".claude.json", "mcp-needs-auth-cache.json",
+        ".env",
     }),
-    denied_name_prefixes=(".claude.json.backup",),
-    denied_suffixes=(".jsonl", ".log"),
+    denied_name_prefixes=(".claude.json.backup", ".env."),
+    denied_suffixes=(".jsonl", ".log", ".pem", ".key"),
     denied_top_folders=frozenset({
         "debug", "sessions", "paste-cache", "file-history", "telemetry", "usage-data", "cache",
     }),
 )
 
 
-def is_denied_for_reference(relative_path: str) -> bool:
-    """True for a path the deny list names, or the exclusion filter excludes."""
-    if is_excluded(relative_path):
+def is_denied_for_reference(relative_path: str, windows: Optional[bool] = None) -> bool:
+    """True for a path the deny list names, or the exclusion filter excludes.
+
+    The path is split the way the platform will split it (``windows``, as in
+    :func:`claude_cfg.snapshot_names.member_name_parts`), so ``debug\\x.md``
+    counts as inside ``debug/`` on Windows.
+    """
+    posix_path = platform_relative_path(relative_path, windows)
+    if is_excluded(posix_path):
         return True
-    parts = path_identity(relative_path).split("/")
+    parts = path_identity(posix_path).split("/")
     name, rules = parts[-1], REFERENCE_RULES
     return (
         name in rules.denied_names
@@ -91,35 +115,54 @@ def is_denied_for_reference(relative_path: str) -> bool:
     )
 
 
-def is_allowed_for_reference(relative_path: str, executable: bool) -> bool:
-    """True for a script or a Markdown file, by mode, extension or folder."""
-    parts = path_identity(relative_path).split("/")
+def is_script(relative_path: str, first_bytes: bytes) -> bool:
+    """True for a file with a known script extension, or one whose first two
+    bytes are ``#!``. Save and restore both use this one definition; the
+    execute bit is not part of it."""
+    extension = os.path.splitext(path_identity(relative_path).split("/")[-1])[1]
+    return extension in REFERENCE_RULES.script_extensions or first_bytes.startswith(SHEBANG)
+
+
+def is_allowed_for_reference(
+    relative_path: str, first_bytes: bytes = b"", windows: Optional[bool] = None
+) -> bool:
+    """True for a script, a Markdown file, or a file in a tooling folder.
+    ``first_bytes`` is the start of the file's content."""
+    parts = path_identity(platform_relative_path(relative_path, windows)).split("/")
     extension = os.path.splitext(parts[-1])[1]
     return (
-        executable
-        or extension in REFERENCE_RULES.allowed_extensions
+        is_script(parts[-1], first_bytes)
+        or extension in REFERENCE_RULES.document_extensions
         or (len(parts) > 1 and parts[0] in REFERENCE_RULES.allowed_top_folders)
     )
 
 
-def may_add_by_reference(relative_path: str, executable: bool = False) -> bool:
+def may_add_by_reference(
+    relative_path: str, first_bytes: bytes = b"", windows: Optional[bool] = None
+) -> bool:
     """True when a reference may add the file at ``relative_path``: the deny
-    list does not name it and the allow list does. ``executable`` says
-    whether the file has an execute bit."""
-    if is_denied_for_reference(relative_path):
+    list does not name it and the allow list does. ``first_bytes`` is the
+    start of the file's content (see :func:`is_script`)."""
+    if is_denied_for_reference(relative_path, windows):
         return False
-    return is_allowed_for_reference(relative_path, executable)
+    return is_allowed_for_reference(relative_path, first_bytes, windows)
 
 
-def is_executable_file(path: Path) -> bool:
-    """True when the file (after symlinks) has its owner execute bit. Never
-    on Windows, which has no such bit."""
-    if not modes_supported():
-        return False
+def first_bytes_of(path: Path) -> bytes:
+    """The first two bytes of a file (after symlinks), or none when it
+    cannot be read."""
     try:
-        return bool(os.stat(path).st_mode & stat.S_IXUSR)
+        with open(path, "rb") as handle:
+            return handle.read(len(SHEBANG))
     except OSError:
-        return False
+        return b""
+
+
+def is_output_target(text: str, reference_start: int) -> bool:
+    """True when the reference starting at ``reference_start`` is where a
+    command writes its output (``>> ~/.claude/log.txt``, ``| tee -a ...``)."""
+    before = text[max(0, reference_start - _OUTPUT_TARGET_LOOKBACK):reference_start]
+    return _OUTPUT_TARGET_BEFORE.search(before) is not None
 
 
 def _any_separator_pattern(path_text: str) -> str:
@@ -166,6 +209,8 @@ def _references_in(path: Path, claude_dir: Path) -> set[str]:
     base = claude_dir.resolve()
     found: set[str] = set()
     for match in _reference_pattern(claude_dir).finditer(text):
+        if is_output_target(text, match.start()):
+            continue
         added = _addable_reference(claude_dir, base, _relative_reference(match.group(1)))
         if added is not None:
             found.add(added)
@@ -189,10 +234,12 @@ def _addable_reference(claude_dir: Path, base: Path, named: str) -> Optional[str
         return None
     if not resolved.is_file():
         return None
-    executable = is_executable_file(resolved)
-    if not may_add_by_reference(named_relative, executable):
-        return None
-    return resolved_relative if may_add_by_reference(resolved_relative, executable) else None
+    first_bytes = first_bytes_of(resolved)
+    both_pass = all(
+        may_add_by_reference(relative, first_bytes, windows=False)
+        for relative in (named_relative, resolved_relative)
+    )
+    return resolved_relative if both_pass else None
 
 
 def _scannable_text(path: Path) -> Optional[str]:

@@ -208,9 +208,10 @@ def environment_is_broken(result: CommandResult) -> bool:
     The tool promises exit code 0 from ``session-hook start``, so any other
     code means the environment cannot run it, such as a ModuleNotFoundError
     after its base Python changed, or a Python that cannot be started at all.
-    A timeout (TIMEOUT_EXIT_CODE) is a slow run and a negative code is a
-    process a signal killed (see :attr:`CommandResult.interrupted`); neither
-    is a broken environment.
+    A timeout (TIMEOUT_EXIT_CODE) is a slow run, and a kill, a terminate, a
+    Ctrl+C or a closed terminal stopped it from outside (see
+    :func:`config_history_process.was_interrupted`); neither is a broken
+    environment. A crash by any other signal, such as SIGSEGV, is.
     """
     return not result.succeeded and not result.interrupted
 

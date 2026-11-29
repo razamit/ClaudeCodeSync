@@ -43,8 +43,9 @@ class RestorePlan:
     ``unchanged`` and ``only_local`` (when not exact) are left alone.
     ``content_to_write`` holds the native bytes for every file to write.
     ``left_untouched`` maps a snapshot file that is skipped to the reason,
-    such as a symlink that points outside the folder or onto an excluded
-    path, or a file this machine would not save today. ``conflicts`` lists
+    such as a symlink that points outside the folder, onto an excluded
+    path or onto a file the deny list names, or a file no tracked list lets
+    through. ``conflicts`` lists
     places where a file and a folder are swapped; a plan with any is refused.
     ``tracked_roots`` are the roots an exact pull may delete inside.
     ``only_paths`` holds the ``--only`` values of a partial restore, which
@@ -88,8 +89,8 @@ class RestorePlanner:
         volatile_values_check: Optional[VolatileValuesCheck] = None,
         member_policy: Optional[RestoreMemberPolicy] = None,
     ) -> None:
-        """``member_policy`` holds back members this machine would not save
-        today (see :mod:`claude_cfg.restore_member_policy`); without one every
+        """``member_policy`` holds back members no tracked list lets through
+        (see :mod:`claude_cfg.restore_member_policy`); without one every
         member the exclusion filter allows is planned."""
         self._transform = transform
         self._case_probe = case_probe or path_matching.folder_ignores_case
@@ -135,7 +136,7 @@ class RestorePlanner:
             return CASE_DUPLICATE_REASON
         if self._member_policy is None:
             return None
-        return self._member_policy.skip_reason(member_name, contents.member_modes.get(member_name))
+        return self._member_policy.skip_reason(member_name, contents)
 
     @staticmethod
     def _restorable_members(
@@ -183,6 +184,13 @@ class RestorePlanner:
         if excluded_landing is not None:
             plan.left_untouched[relative_path] = (
                 f"left untouched, it leads to {excluded_landing}, which is never saved or restored"
+            )
+            return
+        denied_landing = inspector.denied_destination(relative_path)
+        if denied_landing is not None:
+            plan.left_untouched[relative_path] = (
+                f"left untouched, it leads to {denied_landing}, which a restore writes "
+                "only under its own name"
             )
             return
         conflict = inspector.shape_conflict(relative_path)

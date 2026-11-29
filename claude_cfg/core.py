@@ -162,8 +162,8 @@ def prepare_pull(
 ) -> PreparedPull:
     """Fetch a snapshot and plan its restore. Writes nothing anywhere.
 
-    ``selection`` (``--only``) plans just the files it covers. A member
-    this machine would not save today is left untouched (see
+    ``selection`` (``--only``) plans just the files it covers. A member no
+    tracked list lets through is left untouched (see
     :mod:`claude_cfg.restore_member_policy`).
 
     When an encrypted snapshot opened and the config has no passphrase

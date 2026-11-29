@@ -18,8 +18,12 @@ from claude_cfg.file_modes import grant_stored_execute
 from claude_cfg.path_identity import path_identity
 from claude_cfg.path_matching import CaseProbe, folder_ignores_case
 from claude_cfg.restore_plan import RestorePlan
-from claude_cfg.snapshot import check_member_name
-from claude_cfg.tracked_files import is_root, is_under_roots, normalize_root
+from claude_cfg.snapshot_names import (
+    check_member_name,
+    is_member_name_in_normal_form,
+    platform_relative_path,
+)
+from claude_cfg.tracked_files import is_root, is_under_roots
 
 
 @dataclass
@@ -32,17 +36,28 @@ class AppliedRestore:
 
 
 class SafeDeleter:
-    """Deletes files under ``target_dir`` only when every safety rule allows it."""
+    """Deletes files under ``target_dir`` only when every safety rule allows it.
 
-    def __init__(self, target_dir: Path, tracked_roots: list[str]) -> None:
+    A name must be in the normal form restore itself accepts
+    (:func:`claude_cfg.snapshot_names.check_member_name`, split the way this
+    system splits names, or as ``windows`` says): never absolute, never with
+    ``..``, an empty or a ``.`` part. So a file restore wrote, such as
+    ``commands/note\\`` on macOS, can be removed again, and nothing else can.
+    """
+
+    def __init__(
+        self, target_dir: Path, tracked_roots: list[str], windows: Optional[bool] = None
+    ) -> None:
         self._target_dir = target_dir
         self._base = target_dir.resolve()
         self._roots = tracked_roots
+        self._windows = windows
 
     def may_delete(self, relative_path: str) -> bool:
-        if normalize_root(relative_path) != relative_path:
+        if not is_member_name_in_normal_form(relative_path, self._windows):
             return False
-        if is_excluded(relative_path) or not is_under_roots(relative_path, self._roots):
+        posix_path = platform_relative_path(relative_path, self._windows)
+        if is_excluded(posix_path) or not is_under_roots(posix_path, self._roots):
             return False
         path = self._target_dir / relative_path
         if not path.resolve().is_relative_to(self._base):

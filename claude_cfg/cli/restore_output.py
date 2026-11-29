@@ -124,6 +124,7 @@ def print_undo_result(result: UndoResult, wording: Optional[CommandWording] = No
             f"  [yellow]Replaced {len(result.overridden_changes)} file(s) that had "
             "changed after the pull (--force).[/yellow]"
         )
+    print_undo_leftovers(result, wording)
     print_mcp_undo_result(result.mcp_result)
     if not result.state_restored and not result.files_already_undone and not result.sync_state_untouched:
         console.print(
@@ -131,6 +132,21 @@ def print_undo_result(result: UndoResult, wording: Optional[CommandWording] = No
             "already moved it past this snapshot.[/dim]"
         )
     console.print(f"  [dim]Backup used: {escape(str(result.backup_dir))}[/dim]")
+
+
+def print_undo_leftovers(result: UndoResult, wording: CommandWording) -> None:
+    """Files undo put back without their earlier permissions, and files the
+    restore added that undo could not remove."""
+    if result.modes_not_restored:
+        console.print(
+            "  [yellow]Put back, but their earlier permissions could not be set: "
+            f"{shown(', '.join(result.modes_not_restored))}[/yellow]"
+        )
+    if result.not_removed:
+        console.print(
+            f"  [yellow]Still there, undo could not remove these files the "
+            f"{wording.restore_verb} added: {shown(', '.join(result.not_removed))}[/yellow]"
+        )
 
 
 def print_undo_conflicts(

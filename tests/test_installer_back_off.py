@@ -7,8 +7,9 @@ the installer cleared the status before the save recorded its failure, so
 the failure count stayed at 1: 55 full rebuilds and 55 notices. When the
 version check failed instead, it backed off: 7 rebuilds and 4 notices.
 
-A start hook killed by a signal (a negative exit code) is treated like a
-timeout: logged, and no rebuild.
+A start hook stopped from outside (SIGKILL, SIGTERM, SIGINT, SIGHUP, or
+Ctrl+C on Windows) is treated like a timeout: logged, and no rebuild. A
+crash by any other signal is a broken environment.
 """
 
 import json
@@ -123,3 +124,53 @@ def test_first_save_killed_by_a_signal_is_not_recorded_as_a_failure(current_plug
         return build(args)
     run_main(env, "install", runner=FakeRunner(respond))
     assert not Path(paths.status_file).exists()
+
+
+@pytest.mark.parametrize("signal_code", [-1, -2])
+def test_ctrl_c_and_a_closed_terminal_also_count_as_interrupted(current_plugin, signal_code):
+    env, paths = current_plugin
+    spawner = FakeSpawner()
+    runner = FakeRunner(lambda args: CommandResult(signal_code, "", ""))
+    assert run_main(env, "start", runner=runner, spawner=spawner) == ""
+    assert spawner.spawns == []
+
+
+@pytest.mark.parametrize("crash_code", [-11, -6, -10, -4])
+def test_a_crash_by_another_signal_rebuilds_the_environment(current_plugin, crash_code):
+    """SIGSEGV, SIGABRT, SIGBUS or SIGILL from a native module happens at
+    every start, so waiting never helps; the environment is rebuilt."""
+    env, paths = current_plugin
+    spawner = FakeSpawner()
+    runner = FakeRunner(lambda args: CommandResult(crash_code, "", ""))
+    run_main(env, "start", runner=runner, spawner=spawner)
+    assert len(spawner.spawns) == 1
+
+
+@pytest.mark.parametrize("returncode, windows, expected", [
+    (0xC000013A, True, True), (124, True, True), (-9, True, False), (1, True, False),
+    (0xC0000005, True, False), (0xC000013A, False, False), (-9, False, True), (-15, False, True),
+    (-11, False, False), (124, False, True), (1, False, False),
+])
+def test_what_counts_as_interrupted_on_each_system(returncode, windows, expected):
+    from config_history_process import was_interrupted
+
+    assert was_interrupted(returncode, windows=windows) is expected
+
+
+def test_an_interrupted_first_save_keeps_a_recorded_failure_count(current_plugin):
+    """The reviewer's run: count 3, then a first save killed with -9 removed
+    the status file, so the back-off started over."""
+    env, paths = current_plugin
+    clock = FakeClock()
+    for _ in range(3):
+        run_main(env, "install", runner=FakeRunner(install_responder(paths, "start")), clock=clock)
+        clock.now += 24 * HOUR_SECONDS
+    assert json.loads(Path(paths.status_file).read_text())["failure_count"] == 3
+    build = fake_install_responder(paths, {})
+
+    def killed_first_save(args):
+        if args[-2:] == ["session-hook", "start"]:
+            return CommandResult(-9, "", "")
+        return build(args)
+    run_main(env, "install", runner=FakeRunner(killed_first_save), clock=clock)
+    assert json.loads(Path(paths.status_file).read_text())["failure_count"] == 3

@@ -20,6 +20,7 @@ from claude_cfg.path_identity import path_identity
 __all__ = [
     "expand_referenced_files",
     "is_root",
+    "is_strictly_inside",
     "is_under_roots",
     "list_tracked_files",
     "normalize_root",
@@ -75,6 +76,13 @@ def is_under_roots(relative_path: str, roots: Iterable[str]) -> bool:
         identity == root_identity or identity.startswith(root_identity + "/")
         for root_identity in (path_identity(root) for root in roots)
     )
+
+
+def is_strictly_inside(relative_path: str, roots: Iterable[str]) -> bool:
+    """True when the path is inside one of ``roots`` as a folder, never when
+    it is the root itself."""
+    identity = path_identity(relative_path)
+    return any(identity.startswith(path_identity(root) + "/") for root in roots)
 
 
 def is_root(relative_path: str, roots: Iterable[str]) -> bool:

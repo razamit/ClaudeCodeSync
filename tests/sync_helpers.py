@@ -58,5 +58,22 @@ def build_v3_zip(files: dict[str, str], message: str = "old") -> bytes:
     return buffer.getvalue()
 
 
+def zip_from_an_earlier_build(files: dict[str, str], tracked: list[str]) -> bytes:
+    """A schema v4 snapshot as the released 0.2.0 wrote it: a tracked list,
+    and every entry stored with ``writestr``, so no member has an execute bit."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, mode="w") as archive:
+        for relative_path, text in files.items():
+            archive.writestr(relative_path, text)
+        manifest = {
+            "schema_version": 4, "id": 1, "timestamp": "2026-01-01T00:00:00Z",
+            "message": "earlier build", "machine": "old-box", "source_platform": "darwin",
+            "source_home": "${HOME}", "files": list(files), "tracked": tracked,
+            "file_hashes": {}, "content_hash": "",
+        }
+        archive.writestr("manifest.json", json.dumps(manifest))
+    return buffer.getvalue()
+
+
 def store_raw_zip(provider, zip_bytes: bytes) -> SnapshotEntry:
     return SnapshotStore(provider).store_zip(lambda snapshot_id: zip_bytes).entry

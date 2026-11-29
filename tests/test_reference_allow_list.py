@@ -132,4 +132,5 @@ def test_rules_live_in_one_named_place():
     assert {"hooks", "scripts", "bin"} == set(REFERENCE_RULES.allowed_top_folders)
     assert "mcp-needs-auth-cache.json" in REFERENCE_RULES.denied_names
     assert not may_add_by_reference("bash-command-log.txt")
-    assert may_add_by_reference("bash-command-log.txt", executable=True)
+    # A file that starts with "#!" is a script, whatever its name.
+    assert may_add_by_reference("bash-command-log.txt", b"#!")
