@@ -24,6 +24,7 @@ from claude_cfg.cli.output import (
     console,
     print_push_result,
     print_snapshot_summary,
+    shown,
 )
 from claude_cfg.cli.restore_output import print_pull_result
 from claude_cfg.config import DEFAULT_TRACKED, ENCRYPTION_KEY, set_mcp_sync_enabled
@@ -97,7 +98,7 @@ def _test_connection(cfg: dict) -> Optional[StorageProvider]:
         console.print("[green]Connection successful.[/green]")
         return provider
     except Exception as error:
-        console.print(f"[yellow]Warning: connection test failed: {error}[/yellow]")
+        console.print(f"[yellow]Warning: connection test failed: {shown(error)}[/yellow]")
         if not typer.confirm("Save config anyway?", default=False):
             raise typer.Abort()
         return None
@@ -141,7 +142,7 @@ def _init_push(cfg: dict, provider: StorageProvider) -> None:
     try:
         result = core.push("initial", cfg, provider, passphrase_prompt=prompt_existing_passphrase)
     except Exception as error:
-        console.print(f"[yellow]Warning: initial snapshot failed: {error}[/yellow]")
+        console.print(f"[yellow]Warning: initial snapshot failed: {shown(error)}[/yellow]")
         console.print(f"Run [bold]{escape(command_hint('push'))}[/bold] manually when ready.")
         return
     print_push_result(result)
@@ -154,7 +155,7 @@ def _init_restore(cfg: dict, provider: StorageProvider) -> None:
     try:
         result = core.pull(point, cfg, provider, passphrase_prompt=prompt_existing_passphrase)
     except Exception as error:
-        console.print(f"[yellow]Warning: restore failed: {error}[/yellow]")
+        console.print(f"[yellow]Warning: restore failed: {shown(error)}[/yellow]")
         console.print(f"Run [bold]{escape(command_hint('pull'))}[/bold] manually when ready.")
         return
     print_pull_result(result)

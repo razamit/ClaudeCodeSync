@@ -12,70 +12,20 @@ from pathlib import Path, PurePosixPath
 from typing import Iterable, Optional
 
 from claude_cfg.exclusion_filter import is_excluded, is_excluded_folder
+from claude_cfg.file_references import expand_referenced_files
 from claude_cfg.path_identity import path_identity
-from claude_cfg.paths import CLAUDE_TOKEN
 
-
-_SEPARATORS = r"[/\\]+"
-
-
-def _any_separator_pattern(path_text: str) -> str:
-    """``path_text`` as a regex that accepts any run of / or \\ between parts.
-
-    The file is read as raw text, so a JSON file spells a Windows path with
-    doubled backslashes (``C:\\\\Users\\\\me``); this matches that spelling,
-    the native one and the forward-slash one alike.
-    """
-    return _SEPARATORS.join(re.escape(part) for part in re.split(_SEPARATORS, path_text))
-
-
-def _reference_pattern(claude_dir: Path) -> re.Pattern:
-    """Match references to files under .claude by any spelling a config may use:
-    the ~/.claude shortcut, the ${CLAUDE_HOME} token, or an absolute path."""
-    bases = [
-        _any_separator_pattern(str(claude_dir)),
-        _any_separator_pattern("~/.claude"),
-        re.escape(CLAUDE_TOKEN),
-    ]
-    return re.compile(r"(?:" + "|".join(bases) + r")" + _SEPARATORS + r"([\w./\\-]+)", re.IGNORECASE)
-
-
-def _relative_reference(captured: str) -> str:
-    """The captured tail as a posix path, with doubled separators collapsed."""
-    return re.sub(_SEPARATORS, "/", captured)
-
-
-def expand_referenced_files(tracked: list[str], claude_dir: Path) -> list[str]:
-    """The tracked list plus every .claude file a tracked file refers to.
-
-    Covers ~/.claude, ${CLAUDE_HOME} and absolute paths, so externalized hook
-    or status-line scripts travel with the snapshot however they are spelled.
-    """
-    referenced: set[str] = set()
-    for entry in tracked:
-        path = claude_dir / entry.rstrip("/")
-        if path.is_file():
-            referenced.update(_references_in(path, claude_dir))
-    seen = set(tracked)
-    return tracked + [ref for ref in sorted(referenced) if ref not in seen]
-
-
-def _references_in(path: Path, claude_dir: Path) -> set[str]:
-    try:
-        text = path.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return set()
-    base = claude_dir.resolve()
-    found: set[str] = set()
-    for match in _reference_pattern(claude_dir).finditer(text):
-        referenced_path = (claude_dir / _relative_reference(match.group(1))).resolve()
-        try:
-            safe_relative = referenced_path.relative_to(base)
-        except ValueError:
-            continue
-        if referenced_path.is_file():
-            found.add(safe_relative.as_posix())
-    return found
+# Following references from tracked files lives in claude_cfg.file_references;
+# the name stays importable from here for existing callers.
+__all__ = [
+    "expand_referenced_files",
+    "is_root",
+    "is_under_roots",
+    "list_tracked_files",
+    "normalize_root",
+    "safe_roots",
+    "shared_roots",
+]
 
 
 def normalize_root(entry: str) -> Optional[str]:

@@ -8,10 +8,14 @@ still cannot touch anything outside the tracked roots.
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Mapping, Optional
 
+from claude_cfg.display_text import printable_text
 from claude_cfg.errors import RestoreConflictError, UnsafeSnapshotEntryError
 from claude_cfg.exclusion_filter import is_excluded
 from claude_cfg.external_members import is_external_member
+from claude_cfg.file_modes import grant_stored_execute
+from claude_cfg.path_identity import path_identity
 from claude_cfg.restore_plan import RestorePlan
 from claude_cfg.snapshot import check_member_name
 from claude_cfg.tracked_files import is_root, is_under_roots, normalize_root
@@ -72,20 +76,28 @@ class RestoreWriter:
             raise RestoreConflictError(
                 "Nothing was written, because a file and a folder are swapped between "
                 "this machine and the snapshot. Move these aside and pull again: "
-                + "; ".join(plan.conflicts)
+                + "; ".join(printable_text(conflict) for conflict in plan.conflicts)
             )
         base = plan.target_dir.resolve()
         for relative_path in plan.files_to_write:
             resolve_inside(plan.target_dir, base, relative_path)
 
-    def apply(self, plan: RestorePlan) -> AppliedRestore:
+    def apply(self, plan: RestorePlan, member_modes: Optional[Mapping[str, int]] = None) -> AppliedRestore:
+        """Write and delete what ``plan`` says. ``member_modes`` are the saved
+        permission bits per snapshot member; a file this creates gets the
+        saved execute bits back, an overwritten file keeps its mode."""
         applied = AppliedRestore()
         base = plan.target_dir.resolve()
         self.check_destinations(plan)
+        modes = _ModeLookup(member_modes or {})
+        created = set(plan.to_create)
         for relative_path in plan.files_to_write:
             if is_external_member(relative_path):
                 continue
-            write_inside(plan.target_dir, base, relative_path, plan.content_to_write[relative_path])
+            content = plan.content_to_write[relative_path]
+            destination = write_inside(plan.target_dir, base, relative_path, content)
+            if relative_path in created:
+                grant_stored_execute(destination, modes.get(relative_path))
             applied.written.append(relative_path)
         deleter = SafeDeleter(plan.target_dir, plan.tracked_roots)
         for relative_path in plan.to_delete:
@@ -96,17 +108,46 @@ class RestoreWriter:
         return applied
 
 
+class _ModeLookup:
+    """Saved permission bits by the path a plan writes. The plan may spell an
+    existing folder the way the disk does, so an exact member name is tried
+    first and the folded comparison form second."""
+
+    def __init__(self, member_modes: Mapping[str, int]) -> None:
+        self._exact = dict(member_modes)
+        self._by_identity: dict[str, int] = {}
+        for name in sorted(member_modes):
+            self._by_identity.setdefault(path_identity(name), member_modes[name])
+
+    def get(self, relative_path: str) -> Optional[int]:
+        if relative_path in self._exact:
+            return self._exact[relative_path]
+        return self._by_identity.get(path_identity(relative_path))
+
+
 def resolve_inside(target_dir: Path, base: Path, relative_path: str) -> Path:
-    """The real destination of a path, refused when it lands outside ``base``."""
+    """The real destination of a path, refused when it lands outside ``base``
+    or on a path the exclusion filter excludes.
+
+    The exclusion check runs on where the write really lands, after symlinks
+    are followed, so neither an odd spelling nor a symlinked folder can put
+    a file into ``projects/`` or a plugin's private data folder.
+    """
     check_member_name(relative_path)
     destination = (target_dir / relative_path).resolve()
     if not destination.is_relative_to(base):
         raise UnsafeSnapshotEntryError(f"Refusing unsafe zip entry: {relative_path!r}")
+    if is_excluded(destination.relative_to(base).as_posix()):
+        raise UnsafeSnapshotEntryError(
+            f"Refusing zip entry that would write an excluded path: {relative_path!r}"
+        )
     return destination
 
 
-def write_inside(target_dir: Path, base: Path, relative_path: str, content: bytes) -> None:
-    """Write one file, refusing any path that resolves outside ``base``."""
+def write_inside(target_dir: Path, base: Path, relative_path: str, content: bytes) -> Path:
+    """Write one file, refusing any path that resolves outside ``base`` or
+    onto an excluded path. Returns where it was written."""
     destination = resolve_inside(target_dir, base, relative_path)
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_bytes(content)
+    return destination

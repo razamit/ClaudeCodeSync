@@ -11,6 +11,7 @@ never contain underscores, dots or slashes, so every part stays unambiguous.
 
 import re
 import secrets
+import unicodedata
 from dataclasses import dataclass
 from typing import Optional
 
@@ -19,6 +20,11 @@ PLAIN_EXTENSION = ".zip"
 ENCRYPTED_EXTENSION = ".zip.enc"
 DEFAULT_SLUG = "snapshot"
 RANDOM_SUFFIX_HEX_CHARS = 6
+# A key's file name must fit the common 255-byte limit, with room for the id,
+# the time stamp, the suffix, the extension and a provider's temporary
+# ".partial" name around it.
+MAX_SLUG_CHARACTERS = 60
+MAX_SLUG_BYTES = 160
 
 _KEY_PATTERN = re.compile(
     # A slug holds only letters, digits and hyphens, the characters slugify()
@@ -41,10 +47,25 @@ class ParsedSnapshotKey:
 
 
 def slugify(message: str) -> str:
-    """Lowercase, hyphen-joined first six words of ``message``."""
+    """Lowercase, hyphen-joined first six words of ``message``, cut to
+    :data:`MAX_SLUG_CHARACTERS` characters and :data:`MAX_SLUG_BYTES` bytes.
+
+    Only the object key is cut; the full message stays in the manifest and
+    the index, which is what the history shows.
+    """
     safe = "".join(c if c.isalnum() else "-" for c in message.lower())
     parts = [p for p in safe.split("-") if p]
-    return "-".join(parts[:6])
+    return _capped("-".join(parts[:6]))
+
+
+def _capped(slug: str) -> str:
+    """``slug`` cut on whole characters until it fits both limits, without a
+    trailing hyphen. Bytes are counted in the decomposed form, the longest
+    a file system (macOS, for one) may store the name in."""
+    slug = slug[:MAX_SLUG_CHARACTERS]
+    while len(unicodedata.normalize("NFD", slug).encode("utf-8")) > MAX_SLUG_BYTES:
+        slug = slug[:-1]
+    return slug.rstrip("-")
 
 
 def new_random_suffix() -> str:

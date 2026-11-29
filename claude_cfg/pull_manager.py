@@ -131,7 +131,7 @@ class PullManager:
         backup = self._backups.create(
             prepared.plan, prepared.entry, previous.to_dict() if previous else None, mcp_record
         )
-        applied = self._writer.apply(prepared.plan)
+        applied = self._writer.apply(prepared.plan, prepared.contents.member_modes)
         mcp_result = self._apply_mcp(prepared, mcp_record, backup)
         if not prepared.plan.partial:
             self._record_sync_state(prepared)

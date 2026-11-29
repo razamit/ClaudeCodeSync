@@ -12,7 +12,26 @@ from claude_cfg.display_text import printable_text
 from claude_cfg.program_name import command_hint, terminal_command_text
 from claude_cfg.time_display import LocalTimeFormatter
 
-console = Console()
+class PipeFriendlyConsole(Console):
+    """A console that never hard-wraps when its output is not a terminal.
+
+    The plugin's skills have Claude read this output and pass paths back as
+    ``--only`` values, so a path split across two lines breaks that. When
+    the output is piped, ``print`` soft-wraps: each line goes out whole and
+    the reader wraps it. Tables still lay themselves out to the width. In a
+    terminal rich wraps as usual, unless soft wrap was asked for explicitly.
+    """
+
+    @property
+    def soft_wrap(self) -> bool:
+        return self._soft_wrap_requested or not self.is_terminal
+
+    @soft_wrap.setter
+    def soft_wrap(self, requested: bool) -> None:
+        self._soft_wrap_requested = requested
+
+
+console = PipeFriendlyConsole()
 
 # Replaced in tests to fix the clock and the time zone.
 time_formatter = LocalTimeFormatter()
@@ -33,7 +52,11 @@ def format_timestamp(timestamp: str) -> str:
 
 
 def print_error(message: str) -> None:
-    console.print(f"[red]{escape(message)}[/red]")
+    """An error in red. Its own line breaks stay, since a message may list
+    items on lines of their own, but every line is cleaned like backend
+    text: an error can quote a snapshot member name or a backend reply."""
+    cleaned = "\n".join(printable_text(line) for line in str(message).split("\n"))
+    console.print(f"[red]{escape(cleaned)}[/red]")
 
 
 def print_push_result(result: dict, wording: Optional[CommandWording] = None) -> None:
@@ -143,7 +166,7 @@ def _print_platform_adaptation(result: dict) -> None:
         detail = "paths re-tokenized"
         if launcher:
             detail += f", python commands → {launcher}"
-        console.print(f"  [dim]Adapted {source} → {target} ({detail}).[/dim]")
+        console.print(f"  [dim]Adapted {shown(source)} → {shown(target)} ({shown(detail)}).[/dim]")
     if result.get("is_wsl"):
         console.print(
             "  [yellow]WSL detected: this is the Linux home, distinct from any "

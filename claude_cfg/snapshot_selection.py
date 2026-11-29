@@ -2,6 +2,7 @@
 
 from typing import Optional
 
+from claude_cfg.display_text import printable_text
 from claude_cfg.errors import (
     DuplicateSnapshotIdError,
     NoSnapshotsError,
@@ -61,5 +62,9 @@ def describe_duplicates(snapshot_id: int, duplicates: list[SnapshotEntry]) -> st
         "pushed at about the same time. Pick one with --key:"
     ]
     for entry in duplicates:
-        lines.append(f"  {entry.key}  ({entry.timestamp}, from {entry.machine})")
+        # The timestamp and machine come from the backend, so they are cleaned
+        # and cannot add lines of their own to this list.
+        lines.append(
+            f"  {entry.key}  ({printable_text(entry.timestamp)}, from {printable_text(entry.machine)})"
+        )
     return "\n".join(lines)

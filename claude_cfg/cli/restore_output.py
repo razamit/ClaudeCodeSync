@@ -70,7 +70,7 @@ def print_plan(
 
 def print_left_untouched(left_untouched: dict[str, str]) -> None:
     for relative_path, reason in sorted(left_untouched.items()):
-        console.print(f"  [yellow]{escape(relative_path)}: {escape(reason)}[/yellow]")
+        console.print(f"  [yellow]{shown(relative_path)}: {shown(reason)}[/yellow]")
 
 
 def print_pull_result(result: dict, wording: Optional[CommandWording] = None) -> None:

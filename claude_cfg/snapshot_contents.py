@@ -8,30 +8,41 @@ the caller can fall back to the local config.
 
 import io
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 from claude_cfg.content_hashing import content_hash, sha256_hex
+from claude_cfg.file_modes import stored_permission_bits
 from claude_cfg.snapshot import MANIFEST_NAME, check_member_name, read_manifest
 
 
 @dataclass(frozen=True)
 class SnapshotContents:
+    """``member_modes`` holds the saved permission bits of each member that
+    has them (see :mod:`claude_cfg.file_modes`); restore uses them only for
+    files it creates."""
+
     manifest: dict
     stored_files: dict[str, bytes]
+    member_modes: dict[str, int] = field(default_factory=dict)
 
     @classmethod
     def from_zip(cls, zip_bytes: bytes) -> "SnapshotContents":
         """Read every member, refusing unsafe names before anything is used."""
         manifest = read_manifest(zip_bytes)
         stored_files: dict[str, bytes] = {}
+        member_modes: dict[str, int] = {}
         with zipfile.ZipFile(io.BytesIO(zip_bytes), mode="r") as archive:
-            for name in archive.namelist():
+            for entry in archive.infolist():
+                name = entry.filename
                 if name == MANIFEST_NAME or name.endswith("/"):
                     continue
                 check_member_name(name)
-                stored_files[name] = archive.read(name)
-        return cls(manifest=manifest, stored_files=stored_files)
+                stored_files[name] = archive.read(entry)
+                bits = stored_permission_bits(entry)
+                if bits is not None:
+                    member_modes[name] = bits
+        return cls(manifest=manifest, stored_files=stored_files, member_modes=member_modes)
 
     @property
     def schema_version(self) -> int:

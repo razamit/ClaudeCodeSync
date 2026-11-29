@@ -17,6 +17,7 @@ import difflib
 from dataclasses import dataclass
 from typing import Iterable, List, Optional, Sequence, Set, Tuple
 
+from claude_cfg.display_text import printable_text
 from claude_cfg.errors import RestoreSelectionError
 from claude_cfg.external_members import is_external_member
 from claude_cfg.path_matching import PathMatcher
@@ -119,5 +120,6 @@ def no_match_message(path: str, member_names: Sequence[str]) -> str:
         near = [name for name in candidates if last_part and last_part in name.lower()]
     message = f"--only {path!r} matches no file or folder in this version, so nothing was restored."
     if near:
-        message += " Did you mean: " + ", ".join(near[:NEAR_MATCH_COUNT]) + "?"
+        # Member names come from the snapshot, so they are cleaned before use.
+        message += " Did you mean: " + ", ".join(printable_text(n) for n in near[:NEAR_MATCH_COUNT]) + "?"
     return message

@@ -79,13 +79,13 @@ def _print_last_synced(status: SyncStatus) -> None:
     console.print(
         f"Last synced: snapshot [cyan]#{state.snapshot_id}[/cyan] from {shown(state.machine)}, "
         f"taken {format_timestamp(state.snapshot_timestamp)}; "
-        f"{escape(state.action)}ed {format_timestamp(state.synced_at)}"
+        f"{shown(state.action)}ed {format_timestamp(state.synced_at)}"
     )
 
 
 def _print_local_changes(status: SyncStatus, show_all: bool) -> None:
     if status.local_error:
-        console.print(f"[yellow]Local changes: could not check ({escape(status.local_error)})[/yellow]")
+        console.print(f"[yellow]Local changes: could not check ({shown(status.local_error)})[/yellow]")
         return
     changes = status.local_changes
     if changes is None:
@@ -112,7 +112,7 @@ def _print_remote(status: SyncStatus) -> None:
     if not remote.checked:
         console.print("[dim]Remote: not checked (--offline).[/dim]")
     elif remote.error:
-        console.print(f"[yellow]Remote: could not check ({escape(remote.error)})[/yellow]")
+        console.print(f"[yellow]Remote: could not check ({shown(remote.error)})[/yellow]")
     elif remote.latest is None:
         console.print("Remote: no snapshots yet.")
     else:

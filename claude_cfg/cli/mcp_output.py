@@ -6,7 +6,7 @@ from typing import Optional
 from rich.markup import escape
 
 from claude_cfg.cli.file_list_output import print_file_group
-from claude_cfg.cli.output import console
+from claude_cfg.cli.output import console, shown
 from claude_cfg.mcp_server_plan import McpServerPlan
 from claude_cfg.mcp_server_sync import McpApplyResult
 
@@ -43,7 +43,7 @@ def print_mcp_pull_result(mcp_summary: Optional[dict]) -> None:
 
 
 def print_mcp_skipped(reason: str, note: str) -> None:
-    console.print(f"  [yellow]MCP servers skipped: {escape(reason)}. {escape(note)}[/yellow]")
+    console.print(f"  [yellow]MCP servers skipped: {shown(reason)}. {escape(note)}[/yellow]")
 
 
 def print_mcp_failures(failed: dict[str, str], note: str) -> None:
@@ -53,7 +53,7 @@ def print_mcp_failures(failed: dict[str, str], note: str) -> None:
         f"  [yellow]{len(failed)} MCP server change(s) were not applied. {escape(note)}[/yellow]"
     )
     for name, reason in sorted(failed.items()):
-        console.print(f"    [yellow]! {escape(name)}: {escape(reason)}[/yellow]")
+        console.print(f"    [yellow]! {shown(name)}: {shown(reason)}[/yellow]")
 
 
 def print_mcp_undo_result(result: Optional[McpApplyResult]) -> None:
@@ -62,5 +62,5 @@ def print_mcp_undo_result(result: Optional[McpApplyResult]) -> None:
     if result.skipped_reason:
         print_mcp_skipped(result.skipped_reason, "No MCP server was put back. The files were put back either way.")
     if result.applied:
-        console.print(f"  MCP servers put back: {escape(', '.join(result.applied))}")
+        console.print(f"  MCP servers put back: {shown(', '.join(result.applied))}")
     print_mcp_failures(result.failed, "The files were put back either way.")

@@ -9,6 +9,7 @@ Schema history:
 
 import io
 import json
+import re
 import socket
 import zipfile
 from datetime import datetime, timezone
@@ -20,6 +21,7 @@ from claude_cfg.content_hashing import content_hash, sha256_hex
 from claude_cfg.content_transform import detokenize, native_separator, tokenize
 from claude_cfg.errors import UnsafeSnapshotEntryError
 from claude_cfg.external_members import is_external_member
+from claude_cfg.file_modes import zip_entry_for
 from claude_cfg.paths import HOME_TOKEN, platform_name, resolve_python
 from claude_cfg.snapshot_keys import format_snapshot_key, new_random_suffix
 from claude_cfg.tracked_files import list_tracked_files
@@ -46,11 +48,22 @@ def snapshot_key(
 
 
 def check_member_name(name: str) -> None:
-    """Refuse zip entries that are absolute or climb out with ``..``."""
+    """Refuse zip entries that are absolute, climb out with ``..``, or are not
+    already in normal form.
+
+    A name with an empty, ``.`` or ``..`` component (``./projects/x``,
+    ``skills//synced/x``) would be written to a different path than the
+    exclusion filter checked, so it is refused. Either separator counts,
+    since Windows writes ``\\`` as one. :func:`claude_cfg.tracked_files.normalize_root`
+    is not used here: it also strips surrounding spaces, and a file name may
+    legitimately end in one.
+    """
     if name.startswith(("/", "\\")) or ".." in PurePosixPath(name.replace("\\", "/")).parts:
         raise UnsafeSnapshotEntryError(f"Refusing unsafe zip entry: {name!r}")
     if len(name) > 1 and name[1] == ":":
         raise UnsafeSnapshotEntryError(f"Refusing unsafe zip entry: {name!r}")
+    if any(part in ("", ".") for part in re.split(r"[/\\]", name)):
+        raise UnsafeSnapshotEntryError(f"Refusing zip entry not in normal form: {name!r}")
 
 
 def create_zip(
@@ -76,9 +89,9 @@ def create_zip(
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
         for relative_path in list_tracked_files(tracked, claude_dir):
-            local_content = (claude_dir / relative_path).read_bytes()
-            stored = tokenize(relative_path, local_content, home, claude_dir)
-            archive.writestr(relative_path, stored)
+            local_path = claude_dir / relative_path
+            stored = tokenize(relative_path, local_path.read_bytes(), home, claude_dir)
+            archive.writestr(zip_entry_for(relative_path, local_path), stored)
             file_hashes[relative_path] = sha256_hex(stored)
         for member_name, stored in sorted((external_members or {}).items()):
             archive.writestr(member_name, stored)
