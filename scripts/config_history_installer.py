@@ -19,7 +19,6 @@ from typing import Callable, List, Mapping, Optional, Sequence
 
 from config_history_install_records import InstallStatus
 from config_history_process import (
-    TIMEOUT_EXIT_CODE,
     CommandResult,
     session_hook_command,
     tool_environment,
@@ -88,9 +87,12 @@ class PluginInstaller:
         finally:
             shutil.rmtree(self._paths.staging_dir, ignore_errors=True)
         self._switch_to(environment, previous)
-        self._status.clear()
         self._log("install finished")
-        self._save_first_version(environment)
+        # The status is cleared only after the first save, so a save that
+        # fails keeps the failure count and the time of the last notice, and
+        # the start hook's rebuilds back off (tests/test_installer_back_off.py).
+        if self._save_first_version(environment):
+            self._status.clear()
         return True
 
     def _switch_to(self, environment: str, previous: Optional[str]) -> None:
@@ -166,21 +168,25 @@ class PluginInstaller:
         """Imports the tool and its dependencies without touching any config."""
         return [self._paths.environment_python(environment), "-I", "-m", "claude_cfg", "--version"]
 
-    def _save_first_version(self, environment: str) -> None:
+    def _save_first_version(self, environment: str) -> bool:
         """Run the start hook once so the first version is saved right away.
+        Returns False when it recorded a failure.
 
-        The tool promises exit code 0 here, so another code (not a timeout)
-        means the new environment cannot run the session hook. That is
-        recorded as a failed install, so the start hook's rebuilds back off
-        instead of starting a new build at every session.
+        The tool promises exit code 0 here, so another code (not a timeout
+        or a signal) means the new environment cannot run the session hook.
+        That is recorded as a failed install, on top of any failure already
+        recorded, so the start hook's rebuilds back off instead of starting
+        a new build at every session.
         """
         python = self._paths.environment_python(environment)
         args: Sequence[str] = session_hook_command(python, "start")
         result = self._runner.run(args, env=self._env, timeout=FIRST_SAVE_TIMEOUT_SECONDS)
         if result.succeeded:
-            return
+            return True
         self._log("first save failed (exit code {})".format(result.returncode))
         self._log_output(result)
-        if result.returncode != TIMEOUT_EXIT_CODE:
-            reason = "the first save failed in the new environment (exit code {})".format(result.returncode)
-            self._status.record_failure(reason, self._clock(), install_target(self._paths))
+        if result.interrupted:
+            return True
+        reason = "the first save failed in the new environment (exit code {})".format(result.returncode)
+        self._status.record_failure(reason, self._clock(), install_target(self._paths))
+        return False

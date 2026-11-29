@@ -39,18 +39,21 @@ class UndoTargetSelector:
         """The backup to undo. Raises :class:`NothingToUndoError` when there is
         none, and :class:`AlreadyUndoneError` when plain ``undo`` finds the
         most recent pull already undone."""
-        if earlier:
-            return self._backups.latest_not_undone()
-        record = self._backups.most_recent()
-        if not has_part_to_undo(record):
+        try:
+            record = self._backups.latest_not_undone() if earlier else self._backups.most_recent()
+        except NothingToUndoError:
+            raise NothingToUndoError(f"There is no {self._wording.restore_verb} to undo.") from None
+        if not earlier and not has_part_to_undo(record):
             raise AlreadyUndoneError(self._already_undone_message(record))
         return record
 
     def _already_undone_message(self, most_recent: BackupRecord) -> str:
+        """A restore that changed nothing leaves no backup, so the newest
+        backup is the most recent restore that changed anything."""
         verb = self._wording.restore_verb
         return (
-            f"The most recent {verb}, {self._describe(most_recent)}, was already undone, "
-            f"so nothing was changed. {self._earlier_text()}"
+            f"The most recent {verb} that changed anything, {self._describe(most_recent)}, "
+            f"was already undone, so nothing was changed. {self._earlier_text()}"
         )
 
     def _earlier_text(self) -> str:

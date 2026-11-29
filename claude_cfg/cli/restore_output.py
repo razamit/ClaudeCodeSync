@@ -8,7 +8,7 @@ from claude_cfg.change_summary import change_text
 from claude_cfg.cli.file_list_output import print_file_group
 from claude_cfg.cli.mcp_output import print_mcp_plan, print_mcp_pull_result, print_mcp_undo_result
 from claude_cfg.cli.output import console, format_timestamp, print_restore_result, shown
-from claude_cfg.command_wording import CommandWording, wording_for
+from claude_cfg.command_wording import CommandWording, wording_for, wording_for_saved_config
 from claude_cfg.program_name import terminal_command_hint
 from claude_cfg.pull_manager import PreparedPull
 from claude_cfg.undo_manager import UndoResult
@@ -77,6 +77,12 @@ def print_pull_result(result: dict, wording: Optional[CommandWording] = None) ->
     """A finished pull: the file summary, then any MCP server changes."""
     print_restore_result(result, wording)
     print_left_untouched(result.get("left_untouched", {}))
+    not_executable = result.get("not_made_executable") or []
+    if not_executable:
+        console.print(
+            f"  [yellow]Restored, but could not be made executable again: "
+            f"{shown(', '.join(not_executable))}[/yellow]"
+        )
     print_mcp_pull_result(result.get("mcp"))
     if result.get("session_hook_removed"):
         console.print(
@@ -127,5 +133,11 @@ def print_undo_result(result: UndoResult, wording: Optional[CommandWording] = No
     console.print(f"  [dim]Backup used: {escape(str(result.backup_dir))}[/dim]")
 
 
-def print_undo_conflicts(changed_files: list[str], show_all: bool) -> None:
-    print_file_group("Changed since the pull", changed_files, show_all, style="yellow", marker="!")
+def print_undo_conflicts(
+    changed_files: list[str], show_all: bool, wording: Optional[CommandWording] = None
+) -> None:
+    """``Changed since the restore`` in local words, ``... the pull`` otherwise.
+    Without ``wording`` the saved config decides, as for the undo result."""
+    wording = wording or wording_for_saved_config()
+    heading = f"Changed since the {wording.restore_verb}"
+    print_file_group(heading, changed_files, show_all, style="yellow", marker="!")

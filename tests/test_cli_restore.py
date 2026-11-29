@@ -107,7 +107,8 @@ def test_undo_command_round_trip_and_conflict(pushed):
     assert (claude_dir() / "skills/extra.md").read_text() == "x"
     assert (claude_dir() / "CLAUDE.md").read_text() == "# edited"
     again = " ".join(_invoke("undo").output.split())
-    assert "The most recent pull, of snapshot #1" in again and "was already undone" in again
+    assert "The most recent pull that changed anything, of snapshot #1" in again
+    assert "was already undone" in again
     assert "There is no earlier pull left to undo." in again
 
 

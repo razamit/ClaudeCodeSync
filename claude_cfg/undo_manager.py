@@ -35,6 +35,7 @@ from claude_cfg.program_name import (
 from claude_cfg.restore_writer import SafeDeleter, write_inside
 from claude_cfg.sync_state import SyncStateStore
 from claude_cfg.undo_selection import UndoTargetSelector
+from claude_cfg.volatile_values import stable_values_hash
 
 
 def force_undo_text() -> str:
@@ -88,7 +89,8 @@ class UndoManager:
         self._target_dir = target_dir
         self._state_store = state_store
         self._mcp_manager = mcp_manager
-        self._selector = UndoTargetSelector(backups, wording or wording_for(None))
+        self._wording = wording or wording_for(None)
+        self._selector = UndoTargetSelector(backups, self._wording)
 
     def undo(self, force: bool = False, files_only: bool = False, earlier: bool = False) -> UndoResult:
         """Revert the most recent pull, or with ``earlier`` the newest pull
@@ -112,8 +114,8 @@ class UndoManager:
         changed = self.changed_since_pull(manifest)
         if changed and not force:
             raise UndoConflictError(
-                "These files changed after the pull, so undo stopped to keep your "
-                f"edits. {force_undo_text()}",
+                f"These files changed after the {self._wording.restore_verb}, so undo "
+                f"stopped to keep your edits. {force_undo_text()}",
                 changed,
             )
         result = self._new_result(record, manifest)
@@ -191,15 +193,32 @@ class UndoManager:
         return True
 
     def changed_since_pull(self, manifest: BackupManifest) -> list[str]:
-        """Files whose current bytes are not what the pull left behind."""
+        """Files whose current bytes are not what the pull left behind.
+
+        A file whose bytes differ only in values Claude Code rewrites by
+        itself (a marketplace's ``lastUpdated`` after a restart) counts as
+        unchanged when the backup recorded its stable-values hash. Older
+        backups have none, so only the bytes decide there.
+        """
         changed = [
             relative_path
             for relative_path in manifest.created + manifest.overwritten
             if file_sha256(self._target_dir / relative_path)
             != manifest.written_hashes.get(relative_path)
+            and not self._only_volatile_values_changed(manifest, relative_path)
         ]
         changed += [p for p in manifest.deleted if (self._target_dir / p).exists()]
         return sorted(changed)
+
+    def _only_volatile_values_changed(self, manifest: BackupManifest, relative_path: str) -> bool:
+        recorded = manifest.written_stable_hashes
+        if not isinstance(recorded, dict) or not isinstance(recorded.get(relative_path), str):
+            return False
+        try:
+            current = (self._target_dir / relative_path).read_bytes()
+        except OSError:
+            return False
+        return stable_values_hash(relative_path, current) == recorded[relative_path]
 
     @staticmethod
     def _require_manifest(record: BackupRecord) -> BackupManifest:

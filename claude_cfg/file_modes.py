@@ -69,11 +69,20 @@ def execute_bits_to_add(current_bits: int, stored_bits: int) -> int:
     return stored_bits & _EXECUTE_BITS & readable_as_execute
 
 
-def grant_stored_execute(path: Path, stored_bits: Optional[int]) -> None:
-    """Add the saved execute bits to a file restore has just created."""
+def grant_stored_execute(path: Path, stored_bits: Optional[int]) -> bool:
+    """Add the saved execute bits to a file restore has just created.
+
+    Returns False when the bits were due but could not be set (the file
+    system refused the mode change, say). That never stops a restore: the
+    file is written either way, and the caller reports it.
+    """
     if stored_bits is None or not modes_supported():
-        return
-    current = stat.S_IMODE(path.stat().st_mode)
-    extra = execute_bits_to_add(current, stored_bits)
-    if extra:
-        os.chmod(path, current | extra)
+        return True
+    try:
+        current = stat.S_IMODE(path.stat().st_mode)
+        extra = execute_bits_to_add(current, stored_bits)
+        if extra:
+            os.chmod(path, current | extra)
+    except OSError:
+        return False
+    return True

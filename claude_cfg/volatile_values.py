@@ -14,6 +14,7 @@ not count as matching here and the plain byte comparison decides.
 import json
 from typing import Callable, Dict, Optional
 
+from claude_cfg.content_hashing import sha256_hex
 from claude_cfg.path_identity import path_identity
 
 MARKETPLACE_TIMESTAMP_KEY = "lastUpdated"
@@ -57,6 +58,22 @@ def same_apart_from_volatile_values(
     first_values = _stable_values_text(rule, first_content)
     second_values = _stable_values_text(rule, second_content)
     return first_values is not None and first_values == second_values
+
+
+def stable_values_hash(relative_path: str, content: bytes) -> Optional[str]:
+    """A hash of the values in ``content`` that Claude Code does not rewrite
+    by itself, or None for a path with no rule or content the rule cannot
+    read. Two copies with the same hash differ at most in volatile values.
+
+    A restore records it for each file it writes that has a rule, so undo
+    can tell Claude Code's own refresh from an edit (see
+    :meth:`claude_cfg.undo_manager.UndoManager.changed_since_pull`).
+    """
+    rule = STABLE_VALUES_RULES.get(path_identity(relative_path))
+    if rule is None:
+        return None
+    values = _stable_values_text(rule, content)
+    return None if values is None else sha256_hex(values.encode("utf-8"))
 
 
 def _stable_values_text(rule: StableValuesRule, content: bytes) -> Optional[str]:

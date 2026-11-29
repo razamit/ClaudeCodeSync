@@ -1,11 +1,12 @@
 """Wiring an :class:`AutoSaveManager` to the real change check, push and retention."""
 
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Set
 
 from claude_cfg import core
 from claude_cfg.autosave_manager import AutoSaveActions, AutoSaveManager, ChangeReport
 from claude_cfg.config import autosave_keep_count
 from claude_cfg.exclusive_lock import ExclusiveFileLock
+from claude_cfg.external_members import is_external_member
 from claude_cfg.passphrase import passphrase_available_without_prompt
 from claude_cfg.paths import autosave_lock_file, claude_dir
 from claude_cfg.providers import get_provider
@@ -18,14 +19,22 @@ from claude_cfg.volatile_paths import without_volatile
 ProviderFactory = Callable[[dict], StorageProvider]
 
 
-def changed_paths(changes: LocalChanges) -> List[str]:
+def changed_paths(changes: LocalChanges, saved_next: Optional[Set[str]] = None) -> List[str]:
     """Modified files first, then added, then removed, without volatile paths.
 
     A change to volatile paths alone (see :mod:`claude_cfg.volatile_paths`)
     therefore never asks for a save. They are still captured by the next one.
+    With ``saved_next`` (the files the next save would hold), a modified or
+    added file outside it is left out: the last version held it, but the
+    next one will not, so it is not a change that version records. That
+    happens once after an upgrade stops a reference from adding a file.
     """
-    every_change = list(changes.modified) + list(changes.added) + list(changes.removed)
-    return without_volatile(every_change)
+    modified_or_added = list(changes.modified) + list(changes.added)
+    if saved_next is not None:
+        modified_or_added = [
+            path for path in modified_or_added if path in saved_next or is_external_member(path)
+        ]
+    return without_volatile(modified_or_added + list(changes.removed))
 
 
 def detect_local_changes(cfg: dict) -> ChangeReport:
@@ -37,11 +46,13 @@ def detect_local_changes(cfg: dict) -> ChangeReport:
     sync_status = core.status(cfg)
     if sync_status.local_error:
         return ChangeReport(error=sync_status.local_error)
+    saved_next = set(list_tracked_files(core.local_tracked(cfg), claude_dir()))
     if sync_status.last_synced is None:
-        has_files = bool(list_tracked_files(core.local_tracked(cfg), claude_dir()))
-        return ChangeReport(first_version=has_files)
+        return ChangeReport(first_version=bool(saved_next))
     changes = sync_status.local_changes
-    return ChangeReport(changed_paths=changed_paths(changes) if changes is not None else [])
+    if changes is None:
+        return ChangeReport()
+    return ChangeReport(changed_paths=changed_paths(changes, saved_next))
 
 
 def build_autosave_manager(

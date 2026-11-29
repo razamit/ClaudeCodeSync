@@ -32,6 +32,14 @@ class CommandResult:
     def succeeded(self) -> bool:
         return self.returncode == 0
 
+    @property
+    def interrupted(self) -> bool:
+        """True when the command was stopped from outside rather than failing
+        by itself: it ran too long, or a signal killed it (a negative code,
+        such as -9 when the computer went to sleep or the user's shell was
+        closed). Neither says anything about the environment it ran in."""
+        return self.returncode == TIMEOUT_EXIT_CODE or self.returncode < 0
+
 
 def tool_environment(env: Mapping[str, str]) -> dict:
     """Environment for running the tool or the installer's child processes."""

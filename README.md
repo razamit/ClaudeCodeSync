@@ -108,7 +108,7 @@ The bootstrap does one of two things:
 - If the private environment is built and matches this plugin version, it runs `python -m claude_cfg session-hook start` (or `end`) from that environment. This is the save described above.
 - If not, it starts the environment build in the background and shows one notice. The build copies the plugin's own folder to a temporary folder, creates a new virtual environment beside the current one, installs the package from that copy with `pip` (or `uv` when it is on your `PATH`), then deletes the temporary copy. The install uses the exact dependency versions in `scripts/plugin-constraints.txt`, which are updated with each release. After a plugin update the existing environment keeps saving until the new one is ready, and the switch happens only after a successful build and a check that the new environment can start the tool. A failed build is deleted and logged, retried after an hour (then 2, 4 and so on, up to once a day), and reported at most once a day. If the environment in use stops starting, for example after the Python it was built from was replaced by another version, the next session start rebuilds it the same way and says so, at most once a day.
 
-**What it reads.** The tracked files under `~/.claude` (or the folder `CLAUDE_CONFIG_DIR` names): the list in [What gets tracked](#what-gets-tracked), plus any file under `~/.claude` that a tracked file refers to, such as a status-line script. It hashes them to see whether anything changed. It does not read your prompts, your conversations or your project files. The `projects/` folder, where Claude Code keeps transcripts, is excluded.
+**What it reads.** The tracked files under `~/.claude` (or the folder `CLAUDE_CONFIG_DIR` names): the list in [What gets tracked](#what-gets-tracked), plus the scripts and Markdown files under `~/.claude` that a tracked file refers to, such as a status-line script (see [What gets tracked](#what-gets-tracked) for the exact rule). It hashes them to see whether anything changed. It does not read your prompts, your conversations or your project files. The `projects/` folder, where Claude Code keeps transcripts, is excluded.
 
 **What it writes, and where.**
 
@@ -162,7 +162,7 @@ workflows/
 
 You can override this during `claude-cfg init` or by editing the `tracked` list in `~/.claude-cfg/config.json`. If your setup is older than a default entry, `claude-cfg config track-defaults` adds the missing ones. After a push, `claude-cfg` prints a hint when a default entry exists on disk but is not tracked yet.
 
-On push, `claude-cfg` also scans tracked files for references to files under `~/.claude/` and includes any that exist. This covers `~/.claude/<path>`, `${CLAUDE_HOME}/<path>` and absolute paths, so status-line scripts and externalized hook scripts travel with the snapshot.
+On push, `claude-cfg` also scans tracked files for references to files under `~/.claude/`. This covers `~/.claude/<path>`, `${CLAUDE_HOME}/<path>` and absolute paths, so status-line scripts, externalized hook scripts and a template your `CLAUDE.md` points at travel with the snapshot. A referenced file is included only when it is a script or a Markdown file: it has an execute bit, ends in a script extension (`.sh`, `.py`, `.js` and the like) or `.md`, or sits in a top-level `hooks/`, `scripts/` or `bin/` folder. A reference never includes `*.jsonl` or `*.log` files, `stats-cache.json`, `settings.local.json`, `mcp-needs-auth-cache.json`, anything under `debug/`, `sessions/`, `paste-cache/`, `file-history/`, `telemetry/`, `usage-data/` or `cache/`, or anything listed under [Never captured](#never-captured). A referenced symlink must pass these rules both by its own name and by the file it points at. Paths in the `permissions` section of a settings file are never followed: a path named in an allow, deny or ask rule is being fenced off, not asked to be saved. So a hook's own output file, such as a log of every shell command, is not saved just because the hook command names it. To save any other file, add it to the `tracked` list. A restore follows the same rule: a file in an older snapshot that a reference could not add today is left untouched and named with the reason, unless your `tracked` list names it.
 
 If you set `CLAUDE_CONFIG_DIR` to an absolute path, `claude-cfg` uses that folder instead of `~/.claude/`. A relative value is ignored. `claude-cfg`'s own files stay in `~/.claude-cfg/` either way, unless `CLAUDE_CFG_HOME` points them elsewhere.
 
@@ -213,7 +213,7 @@ With a backend set up, the session-start hook also checks it. If the backend has
 - **Status:** `status` tells you what changed here and whether the backend has something newer.
 - **MCP servers (opt-in):** user-scope MCP servers can travel with your snapshots.
 - **Claude Code integration (opt-in):** `integrate` installs the session hooks and a `/cfg-push` skill for people who use the CLI without the plugin.
-- **Auto-discovery:** referenced scripts are picked up automatically.
+- **Auto-discovery:** scripts and Markdown files your config refers to are picked up automatically.
 - **No daemon, no server:** nothing runs between sessions.
 
 ### Install the CLI

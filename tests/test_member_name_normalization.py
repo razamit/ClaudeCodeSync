@@ -30,8 +30,14 @@ PLANTED_NAMES = [
 
 @pytest.mark.parametrize("member_name", PLANTED_NAMES)
 def test_member_name_not_in_normal_form_is_refused(member_name):
+    # A backslash separates folders only on Windows, so the last planted name
+    # is checked the way Windows reads it (tests/test_awkward_file_names.py
+    # covers the same name on macOS and Linux, where it is one file name).
     with pytest.raises(UnsafeSnapshotEntryError):
-        snap.check_member_name(member_name)
+        snap.check_member_name(member_name, windows=True)
+    if "\\" not in member_name:
+        with pytest.raises(UnsafeSnapshotEntryError):
+            snap.check_member_name(member_name, windows=False)
 
 
 @pytest.mark.parametrize("member_name", [

@@ -1,14 +1,16 @@
 """Looking at the folder a restore writes into, before anything is written.
 
-The restore planner asks three questions about each snapshot file: how is it
+The restore planner asks four questions about each snapshot file: how is it
 already spelled on disk, does writing it go through a symlink that leaves the
-folder, and does a file sit where a folder should be (or the reverse).
+folder, does such a symlink lead onto an excluded path inside it, and does a
+file sit where a folder should be (or the reverse).
 """
 
 import os
 from pathlib import Path
 from typing import Optional
 
+from claude_cfg.exclusion_filter import is_excluded
 from claude_cfg.path_matching import PathMatcher
 
 
@@ -75,6 +77,17 @@ class TargetFolderInspector:
                 if not resolved.is_relative_to(self._base):
                     return str(resolved)
         return str((self._target_dir / relative_path).resolve())
+
+    def excluded_destination(self, relative_path: str) -> Optional[str]:
+        """Where writing this file would really land, when a symlink on the
+        way leads it onto a path the exclusion filter excludes, such as a
+        plugin's marketplace clone. None when the write lands on an allowed
+        path or outside the folder (:meth:`outside_symlink` covers that)."""
+        resolved = (self._target_dir / relative_path).resolve()
+        if not resolved.is_relative_to(self._base):
+            return None
+        landing = resolved.relative_to(self._base).as_posix()
+        return landing if is_excluded(landing) else None
 
     def shape_conflict(self, relative_path: str) -> Optional[str]:
         """Why a file cannot be written here, when a folder or file is in the way."""

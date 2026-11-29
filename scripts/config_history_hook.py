@@ -17,7 +17,6 @@ from typing import Callable, List, Mapping, Optional
 
 from config_history_install_records import InstallLock, InstallStatus
 from config_history_process import (
-    TIMEOUT_EXIT_CODE,
     CommandResult,
     session_hook_command,
     tool_environment,
@@ -123,6 +122,9 @@ class HookBootstrap:
             return
         if environment_is_broken(result):
             self._emit_messages([self._schedule_install(InstallPurpose.REPAIR)])
+        elif result.interrupted:
+            self._log("session-hook start was interrupted (exit code {}), not rebuilding".format(
+                result.returncode))
 
     def _handle_end(self) -> None:
         """Run the end hook detached: plugin SessionEnd hooks get about 1.5 seconds."""
@@ -206,9 +208,11 @@ def environment_is_broken(result: CommandResult) -> bool:
     The tool promises exit code 0 from ``session-hook start``, so any other
     code means the environment cannot run it, such as a ModuleNotFoundError
     after its base Python changed, or a Python that cannot be started at all.
-    A timeout (TIMEOUT_EXIT_CODE) is a slow run, not a broken environment.
+    A timeout (TIMEOUT_EXIT_CODE) is a slow run and a negative code is a
+    process a signal killed (see :attr:`CommandResult.interrupted`); neither
+    is a broken environment.
     """
-    return not result.succeeded and result.returncode != TIMEOUT_EXIT_CODE
+    return not result.succeeded and not result.interrupted
 
 
 def system_message_in(output: Optional[str]) -> Optional[str]:

@@ -30,6 +30,7 @@ from claude_cfg.restore_plan import RestorePlan
 from claude_cfg.snapshot_index import SnapshotEntry
 from claude_cfg.content_hashing import sha256_hex
 from claude_cfg.sync_state import utc_now_text
+from claude_cfg.volatile_values import stable_values_hash
 
 MANIFEST_NAME = "backup-manifest.json"
 PRIVATE_FOLDER_MODE = 0o700
@@ -58,6 +59,9 @@ class BackupManifest:
     mcp_reverted_at: Optional[str] = None
     # The --only paths of a partial pull, which never changed the sync state.
     only_paths: Optional[list] = None
+    # For each written file with a volatile-values rule, the hash of its
+    # stable values (see claude_cfg.volatile_values). None in older backups.
+    written_stable_hashes: Optional[dict] = None
 
     @property
     def partial(self) -> bool:
@@ -123,6 +127,17 @@ def has_part_to_undo(record: BackupRecord) -> bool:
     return manifest is None or manifest.undone_at is None or manifest.mcp_undo_pending
 
 
+def _stable_hashes_of(plan: RestorePlan) -> Optional[dict]:
+    """The stable-values hash of each file the plan writes that has a
+    volatile-values rule, or None when there is none."""
+    hashes = {}
+    for relative_path in plan.files_to_write:
+        stable_hash = stable_values_hash(relative_path, plan.content_to_write[relative_path])
+        if stable_hash is not None:
+            hashes[relative_path] = stable_hash
+    return hashes or None
+
+
 def _folder_sort_key(path: Path) -> tuple[str, int]:
     match = _FOLDER_NAME_RE.match(path.name)
     return (match.group(1), int(match.group(2) or 1)) if match else ("", 0)
@@ -168,6 +183,7 @@ class BackupManager:
             mcp_servers=mcp_record.to_dict() if mcp_changes else None,
             target_dir=str(plan.target_dir.resolve()),
             only_paths=list(plan.only_paths) or None,
+            written_stable_hashes=_stable_hashes_of(plan),
         )
         self.save_manifest(BackupRecord(folder, manifest))
         return BackupRecord(folder, manifest)

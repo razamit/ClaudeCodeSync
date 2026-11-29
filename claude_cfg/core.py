@@ -42,6 +42,7 @@ from claude_cfg.paths import (
 from claude_cfg.providers.base import StorageProvider
 from claude_cfg.pull_manager import PreparedPull, PullManager
 from claude_cfg.pull_summary import describe_pull
+from claude_cfg.restore_member_policy import RestoreMemberPolicy
 from claude_cfg.restore_plan import RestorePlanner
 from claude_cfg.restore_selection import RestoreSelection
 from claude_cfg.snapshot_index import SnapshotEntry
@@ -160,7 +161,9 @@ def prepare_pull(
 ) -> PreparedPull:
     """Fetch a snapshot and plan its restore. Writes nothing anywhere.
 
-    ``selection`` (``--only``) plans just the files it covers.
+    ``selection`` (``--only``) plans just the files it covers. A member
+    this machine would not save today is left untouched (see
+    :mod:`claude_cfg.restore_member_policy`).
 
     When an encrypted snapshot opened and the config has no passphrase
     verifier, the prepared pull carries one for :func:`apply_pull` to store.
@@ -173,7 +176,9 @@ def prepare_pull(
         store=build_snapshot_store(
             cfg, provider, allow_plain=allow_plain, passphrase_source=passphrase
         ),
-        planner=RestorePlanner(transform),
+        planner=RestorePlanner(
+            transform, member_policy=RestoreMemberPolicy(cfg.get("tracked", []))
+        ),
         target_dir=claude_dir(),
         fallback_tracked=local_tracked(cfg),
         snapshot_id=snapshot_id,

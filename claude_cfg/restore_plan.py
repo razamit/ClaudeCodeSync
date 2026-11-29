@@ -18,6 +18,7 @@ from claude_cfg import path_matching
 from claude_cfg.content_transform import PathTokenTransform
 from claude_cfg.exclusion_filter import is_excluded
 from claude_cfg.path_matching import CaseProbe, PathMatcher
+from claude_cfg.restore_member_policy import RestoreMemberPolicy
 from claude_cfg.restore_selection import RestoreSelection
 from claude_cfg.snapshot_contents import SnapshotContents
 from claude_cfg.target_folder import TargetFolderInspector
@@ -42,7 +43,8 @@ class RestorePlan:
     ``unchanged`` and ``only_local`` (when not exact) are left alone.
     ``content_to_write`` holds the native bytes for every file to write.
     ``left_untouched`` maps a snapshot file that is skipped to the reason,
-    such as a symlink that points outside the folder. ``conflicts`` lists
+    such as a symlink that points outside the folder or onto an excluded
+    path, or a file this machine would not save today. ``conflicts`` lists
     places where a file and a folder are swapped; a plan with any is refused.
     ``tracked_roots`` are the roots an exact pull may delete inside.
     ``only_paths`` holds the ``--only`` values of a partial restore, which
@@ -84,10 +86,15 @@ class RestorePlanner:
         transform: PathTokenTransform,
         case_probe: Optional[CaseProbe] = None,
         volatile_values_check: Optional[VolatileValuesCheck] = None,
+        member_policy: Optional[RestoreMemberPolicy] = None,
     ) -> None:
+        """``member_policy`` holds back members this machine would not save
+        today (see :mod:`claude_cfg.restore_member_policy`); without one every
+        member the exclusion filter allows is planned."""
         self._transform = transform
         self._case_probe = case_probe or path_matching.folder_ignores_case
         self._volatile_values_check = volatile_values_check or same_apart_from_volatile_values
+        self._member_policy = member_policy
 
     def plan(
         self,
@@ -107,8 +114,9 @@ class RestorePlanner:
         plan.only_paths.extend(selection.paths if selection is not None else [])
         chosen = self._one_member_per_name(members, matcher, inspector)
         for member_name in sorted(members):
-            if member_name not in chosen:
-                plan.left_untouched[member_name] = CASE_DUPLICATE_REASON
+            reason = self._skip_reason(member_name, chosen, contents)
+            if reason is not None:
+                plan.left_untouched[member_name] = reason
                 continue
             self._classify_snapshot_file(plan, inspector, member_name, members[member_name])
         if plan.partial:
@@ -118,6 +126,16 @@ class RestorePlanner:
         if exact:
             plan.to_delete.extend(plan.only_local)
         return plan
+
+    def _skip_reason(
+        self, member_name: str, chosen: set[str], contents: SnapshotContents
+    ) -> Optional[str]:
+        """Why a member is left untouched before its file is looked at, or None."""
+        if member_name not in chosen:
+            return CASE_DUPLICATE_REASON
+        if self._member_policy is None:
+            return None
+        return self._member_policy.skip_reason(member_name, contents.member_modes.get(member_name))
 
     @staticmethod
     def _restorable_members(
@@ -160,6 +178,12 @@ class RestorePlanner:
         symlink_target = inspector.outside_symlink(relative_path)
         if symlink_target is not None:
             plan.left_untouched[relative_path] = f"left untouched, it is a symlink to {symlink_target}"
+            return
+        excluded_landing = inspector.excluded_destination(relative_path)
+        if excluded_landing is not None:
+            plan.left_untouched[relative_path] = (
+                f"left untouched, it leads to {excluded_landing}, which is never saved or restored"
+            )
             return
         conflict = inspector.shape_conflict(relative_path)
         if conflict is not None:

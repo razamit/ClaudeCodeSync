@@ -63,7 +63,7 @@ def test_second_undo_keeps_the_earlier_restore(plugin_name, two_versions):
     kept_restore_then_undone_partial_restore()
     refused = invoke("undo", expected_exit=1)
     assert settings() == {"v": 1}, "the kept restore of version 1 is left alone"
-    assert "The most recent restore, of version 2 from just now (" in refused
+    assert "The most recent restore that changed anything, of version 2 from just now (" in refused
     assert "was already undone, so nothing was changed." in refused
     assert "An earlier restore, of version 1 from just now (" in refused
     assert "has not been undone." in refused
@@ -98,7 +98,7 @@ def test_nothing_older_left_says_so(plugin_name, two_versions):
 def test_earlier_with_nothing_left_says_there_is_nothing(plugin_name, two_versions):
     invoke("restore", "--point", "1")
     invoke("undo")
-    assert "There is no pull to undo." in invoke("undo", "--earlier", expected_exit=1)
+    assert "There is no restore to undo." in invoke("undo", "--earlier", expected_exit=1)
 
 
 def test_earlier_undoes_the_most_recent_restore_when_it_is_not_undone(plugin_name, two_versions):

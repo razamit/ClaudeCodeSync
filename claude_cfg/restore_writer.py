@@ -8,7 +8,7 @@ still cannot touch anything outside the tracked roots.
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Mapping, Optional
+from typing import Callable, Mapping, Optional
 
 from claude_cfg.display_text import printable_text
 from claude_cfg.errors import RestoreConflictError, UnsafeSnapshotEntryError
@@ -16,6 +16,7 @@ from claude_cfg.exclusion_filter import is_excluded
 from claude_cfg.external_members import is_external_member
 from claude_cfg.file_modes import grant_stored_execute
 from claude_cfg.path_identity import path_identity
+from claude_cfg.path_matching import CaseProbe, folder_ignores_case
 from claude_cfg.restore_plan import RestorePlan
 from claude_cfg.snapshot import check_member_name
 from claude_cfg.tracked_files import is_root, is_under_roots, normalize_root
@@ -26,6 +27,8 @@ class AppliedRestore:
     written: list[str] = field(default_factory=list)
     deleted: list[str] = field(default_factory=list)
     refused_deletes: list[str] = field(default_factory=list)
+    # Created files whose saved execute bit could not be set.
+    not_made_executable: list[str] = field(default_factory=list)
 
 
 class SafeDeleter:
@@ -68,6 +71,9 @@ class SafeDeleter:
 class RestoreWriter:
     """Writes the files a plan changes and deletes the files it removes."""
 
+    def __init__(self, case_probe: Optional[CaseProbe] = None) -> None:
+        self._case_probe = case_probe or folder_ignores_case
+
     @staticmethod
     def check_destinations(plan: RestorePlan) -> None:
         """Refuse the whole plan if a file and a folder are swapped, or if any
@@ -85,19 +91,23 @@ class RestoreWriter:
     def apply(self, plan: RestorePlan, member_modes: Optional[Mapping[str, int]] = None) -> AppliedRestore:
         """Write and delete what ``plan`` says. ``member_modes`` are the saved
         permission bits per snapshot member; a file this creates gets the
-        saved execute bits back, an overwritten file keeps its mode."""
+        saved execute bits back, an overwritten file keeps its mode. A file
+        whose bits cannot be set is still written and is listed in
+        :attr:`AppliedRestore.not_made_executable`."""
         applied = AppliedRestore()
         base = plan.target_dir.resolve()
         self.check_destinations(plan)
-        modes = _ModeLookup(member_modes or {})
+        modes = _ModeLookup(member_modes or {}, lambda: self._case_probe(plan.target_dir))
         created = set(plan.to_create)
         for relative_path in plan.files_to_write:
             if is_external_member(relative_path):
                 continue
             content = plan.content_to_write[relative_path]
             destination = write_inside(plan.target_dir, base, relative_path, content)
-            if relative_path in created:
-                grant_stored_execute(destination, modes.get(relative_path))
+            if relative_path in created and not grant_stored_execute(
+                destination, modes.get(relative_path)
+            ):
+                applied.not_made_executable.append(relative_path)
             applied.written.append(relative_path)
         deleter = SafeDeleter(plan.target_dir, plan.tracked_roots)
         for relative_path in plan.to_delete:
@@ -109,20 +119,30 @@ class RestoreWriter:
 
 
 class _ModeLookup:
-    """Saved permission bits by the path a plan writes. The plan may spell an
-    existing folder the way the disk does, so an exact member name is tried
-    first and the folded comparison form second."""
+    """Saved permission bits by the path a plan writes. On a disk that
+    ignores case the plan may spell an existing folder the way the disk
+    does, so an exact member name is tried first and, only on such a disk,
+    the folded comparison form second. On a case-sensitive disk a member
+    never inherits the bits of a case twin. ``ignores_case`` is asked only
+    when an exact name misses, so a plain restore writes no probe file."""
 
-    def __init__(self, member_modes: Mapping[str, int]) -> None:
+    def __init__(self, member_modes: Mapping[str, int], ignores_case: Callable[[], bool]) -> None:
         self._exact = dict(member_modes)
-        self._by_identity: dict[str, int] = {}
-        for name in sorted(member_modes):
-            self._by_identity.setdefault(path_identity(name), member_modes[name])
+        self._ignores_case = ignores_case
+        self._by_identity: Optional[dict[str, int]] = None
 
     def get(self, relative_path: str) -> Optional[int]:
         if relative_path in self._exact:
             return self._exact[relative_path]
+        if self._by_identity is None:
+            self._by_identity = self._folded_modes() if self._ignores_case() else {}
         return self._by_identity.get(path_identity(relative_path))
+
+    def _folded_modes(self) -> dict[str, int]:
+        folded: dict[str, int] = {}
+        for name in sorted(self._exact):
+            folded.setdefault(path_identity(name), self._exact[name])
+        return folded
 
 
 def resolve_inside(target_dir: Path, base: Path, relative_path: str) -> Path:
