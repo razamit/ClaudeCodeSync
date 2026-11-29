@@ -26,7 +26,12 @@ from claude_cfg.paths import claude_dir, history_dir
 from claude_cfg.providers.local import LocalProvider
 from claude_cfg.restore_member_policy import NOT_TRACKED_REASON
 from tests.memory_provider import MemoryProvider
-from tests.sync_helpers import store_raw_zip, write_files, zip_from_an_earlier_build
+from tests.sync_helpers import (
+    push_from_other_machine,
+    store_raw_zip,
+    write_files,
+    zip_from_an_earlier_build,
+)
 
 runner = CliRunner()
 MARKETPLACE_FILE = "plugins/marketplaces/acme/agents/helper.md"
