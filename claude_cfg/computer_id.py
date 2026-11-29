@@ -98,6 +98,18 @@ class ComputerIdStore:
         existing = self.load()
         if existing is not None:
             return existing
-        new_id = make_computer_id(machine_name(), suffix_factory())
-        write_private_bytes(self._path, (new_id + "\n").encode("utf-8"))
+        new_id = make_new_computer_id(machine_name, suffix_factory)
+        self.save(new_id)
         return new_id
+
+    def save(self, computer_id: str) -> None:
+        """Keep ``computer_id`` as this computer's id, replacing any other."""
+        write_private_bytes(self._path, (computer_id + "\n").encode("utf-8"))
+
+
+def make_new_computer_id(
+    machine_name: Callable[[], str] = socket.gethostname,
+    suffix_factory: Callable[[], str] = new_id_suffix,
+) -> str:
+    """A fresh id for this computer, not written anywhere."""
+    return make_computer_id(machine_name(), suffix_factory())

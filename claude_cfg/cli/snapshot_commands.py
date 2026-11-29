@@ -21,6 +21,7 @@ from claude_cfg.cli.other_history_options import (
 )
 from claude_cfg.cli.output import console, print_push_result
 from claude_cfg.command_wording import wording_for
+from claude_cfg.machine_binding import refuse_save_when_copied
 from claude_cfg.paths import claude_dir
 from claude_cfg.program_name import ask_claude_text, command_hint, uses_slash_commands
 from claude_cfg.providers import get_provider
@@ -32,6 +33,8 @@ def push_command(
 ) -> None:
     """Push current ~/.claude/ config as a new snapshot."""
     cfg = load_config_or_exit()
+    with reported_errors():
+        refuse_save_when_copied(cfg)
     provider = get_provider(cfg)
     with reported_errors(), console.status("Pushing snapshot...") as status:
         result = core.push(

@@ -25,6 +25,7 @@ class AutoSaveOutcome(str, Enum):
     LOCKED = "locked"  # another process is saving right now
     NO_PASSPHRASE = "no_passphrase"  # encryption is on and nothing supplies it
     FOLDER_UNAVAILABLE = "folder_unavailable"  # a chosen history folder is missing
+    SETTINGS_COPIED = "settings_copied"  # this tool folder was copied from another computer
     FAILED = "failed"
 
 
@@ -72,6 +73,9 @@ class AutoSaveActions:
     # Why the history cannot be written to right now, such as a chosen folder
     # whose sync app is not running; None when it can. Must create nothing.
     storage_problem: Callable[[], Optional[str]] = lambda: None
+    # Whether this tool folder was copied from another computer and saves to
+    # a chosen folder, so a save would write into that computer's history.
+    settings_copied: Callable[[], bool] = lambda: False
 
 
 def error_reason(error: BaseException) -> str:
@@ -103,6 +107,8 @@ class AutoSaveManager:
             self._lock.release()
 
     def _run_locked(self) -> AutoSaveResult:
+        if self._actions.settings_copied():
+            return AutoSaveResult(AutoSaveOutcome.SETTINGS_COPIED)
         problem = self._actions.storage_problem()
         if problem:
             return AutoSaveResult(AutoSaveOutcome.FOLDER_UNAVAILABLE, reason=shortened(problem, REASON_LIMIT))

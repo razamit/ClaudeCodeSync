@@ -10,6 +10,7 @@ from claude_cfg.autosave_message import count_text, file_list_text
 from claude_cfg.autosave_setup import build_autosave_manager
 from claude_cfg.cli.command_context import load_config_or_exit
 from claude_cfg.config import autosave_keep_count, is_autosave_enabled
+from claude_cfg.copied_settings_message import copied_settings_text
 from claude_cfg.passphrase import PASSPHRASE_ENV_VAR
 from claude_cfg.command_wording import CommandWording, wording_for
 from claude_cfg.program_name import (
@@ -28,6 +29,8 @@ def autosave_summary(result: AutoSaveResult, wording: Optional[CommandWording] =
         return _saved_summary(result, wording or wording_for(None))
     if outcome is AutoSaveOutcome.NO_CHANGES:
         return "Nothing changed since the last saved version, so nothing was saved."
+    if outcome is AutoSaveOutcome.SETTINGS_COPIED:
+        return copied_settings_text()
     if outcome is AutoSaveOutcome.FOLDER_UNAVAILABLE:
         return f"Skipped: {result.reason}, so nothing was saved."
     if outcome is AutoSaveOutcome.LOCKED:
@@ -62,7 +65,7 @@ def autosave_command() -> None:
     cfg = load_config_or_exit()
     result = build_autosave_manager(cfg, provider_factory=lambda c: get_provider(c)).run()
     typer.echo(autosave_summary(result, wording_for(cfg)))
-    if result.outcome is AutoSaveOutcome.FAILED:
+    if result.outcome in (AutoSaveOutcome.FAILED, AutoSaveOutcome.SETTINGS_COPIED):
         raise typer.Exit(1)
 
 

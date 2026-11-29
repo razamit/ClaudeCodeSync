@@ -10,6 +10,7 @@ from typing import Optional
 from claude_cfg.autosave_manager import AutoSaveOutcome, AutoSaveResult, ChangeReport
 from claude_cfg.autosave_message import count_text, file_list_text
 from claude_cfg.command_wording import CommandWording, wording_for
+from claude_cfg.copied_settings_message import copied_settings_line
 from claude_cfg.passphrase import PASSPHRASE_ENV_VAR
 from claude_cfg.program_name import (
     command_hint,
@@ -32,6 +33,8 @@ def autosave_line(
         return _no_passphrase_line()
     if result.outcome is AutoSaveOutcome.FOLDER_UNAVAILABLE:
         return folder_unavailable_line(result.reason)
+    if result.outcome is AutoSaveOutcome.SETTINGS_COPIED:
+        return copied_settings_line()
     if result.outcome is AutoSaveOutcome.FAILED:
         return f"{program_name()}: auto-save failed ({result.reason})."
     return None

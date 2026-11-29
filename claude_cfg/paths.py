@@ -118,6 +118,12 @@ def computer_id_file() -> Path:
     return config_dir() / "computer-id"
 
 
+def machine_fingerprint_file() -> Path:
+    """A hash of the machine identifier this tool folder was set up on, so a
+    copy of the folder on another computer can be told apart."""
+    return config_dir() / "machine-fingerprint"
+
+
 def history_key_file() -> Path:
     """The random key that encrypts a chosen history folder. Never synced."""
     return config_dir() / "history-folder.key"

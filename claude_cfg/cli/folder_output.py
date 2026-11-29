@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from claude_cfg.cli.output import console, format_timestamp, shown
+from claude_cfg.copied_settings_message import copied_settings_status_text
 from claude_cfg.history_copy import CopyReport
 from claude_cfg.history_folder_manager import FolderSwitchResult
 from claude_cfg.history_folder_status import SETUP_BACKEND, SETUP_FOLDER, FolderStatus
@@ -54,6 +55,8 @@ def print_folder_status(status: FolderStatus) -> None:
     console.print(f"Automatic saving: {'on' if status.autosave_on else 'off'}")
     if status.problem:
         console.print(f"[yellow]Not available: {shown(status.problem)}.[/yellow]")
+    if status.copied_from_another_computer:
+        console.print(f"[yellow]{shown(copied_settings_status_text())}[/yellow]")
 
 
 def _history_line(found: FoundHistory) -> str:

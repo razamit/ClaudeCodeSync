@@ -132,3 +132,8 @@ class SnapshotDamagedError(ClaudeCfgError):
 
 class HistoryCopyError(ClaudeCfgError):
     """Copying versions into a history folder failed or would clash."""
+
+
+class CopiedSettingsError(ClaudeCfgError):
+    """The tool's folder was copied from another computer and saves to a
+    chosen folder, so a save would write into that computer's history."""

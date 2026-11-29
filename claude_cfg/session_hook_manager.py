@@ -18,6 +18,7 @@ from claude_cfg.autosave_manager import AutoSaveOutcome, AutoSaveResult, ChangeR
 from claude_cfg.daily_notice import DailyNoticeGate
 from claude_cfg.command_wording import wording_for
 from claude_cfg.config import is_automatic_default, is_autosave_enabled
+from claude_cfg.copied_settings_message import copied_settings_line
 from claude_cfg.display_text import printable_text
 from claude_cfg.session_hook_lines import autosave_held_line, autosave_line, unsaved_changes_line
 from claude_cfg.session_start_notice import newer_snapshot_message, run_with_time_limit
@@ -38,6 +39,14 @@ END_AUTOSAVE_TIME_LIMIT_SECONDS = 20.0
 STARTUP_ALLOWANCE_SECONDS = 3.0
 # The "history folder not available" notice is shown at most once a day.
 FOLDER_NOTICE_KIND = "history_folder_unavailable"
+# So is the "settings copied from another computer" notice.
+COPIED_NOTICE_KIND = "settings_copied"
+
+# Outcomes whose notice is shown at most once a day, by notice kind.
+_DAILY_OUTCOMES = {
+    AutoSaveOutcome.FOLDER_UNAVAILABLE: FOLDER_NOTICE_KIND,
+    AutoSaveOutcome.SETTINGS_COPIED: COPIED_NOTICE_KIND,
+}
 
 
 @dataclass(frozen=True)
@@ -48,6 +57,11 @@ class SessionHookActions:
     run_autosave: Callable[[dict], AutoSaveResult]
     detect_changes: Callable[[dict], ChangeReport]
     check_remote: Callable[[dict], RemoteStatus]
+    # Whether saving is refused because this tool folder was copied from
+    # another computer. It reads the machine identifier only for the local
+    # history or a chosen folder, where the remote check never runs, so it
+    # uses the remote check's time budget.
+    settings_copied: Callable[[dict], bool] = lambda cfg: False
 
 
 @dataclass(frozen=True)
@@ -87,6 +101,8 @@ class SessionHookManager:
 
     def _start_lines(self) -> List[Optional[str]]:
         cfg = self._actions.load_config()
+        if self._timed(lambda: self._actions.settings_copied(cfg), self._limits.remote_seconds):
+            return [copied_settings_line() if self._allowed_today(COPIED_NOTICE_KIND) else None]
         remote = self._remote_status(cfg)
         if is_autosave_enabled(cfg):
             first_line = self._autosave_or_held_line(cfg, self._remote_is_newer(remote))
@@ -108,10 +124,13 @@ class SessionHookManager:
         return autosave_held_line(wording_for(cfg))
 
     def _held_back(self, result: Optional[AutoSaveResult]) -> bool:
-        """A missing history folder is reported once a day, not every session."""
-        if result is None or result.outcome is not AutoSaveOutcome.FOLDER_UNAVAILABLE:
-            return False
-        return self._notice_gate is not None and not self._notice_gate.allow(FOLDER_NOTICE_KIND)
+        """A missing history folder, or settings copied from another computer,
+        is reported once a day, not every session."""
+        kind = _DAILY_OUTCOMES.get(result.outcome) if result is not None else None
+        return kind is not None and not self._allowed_today(kind)
+
+    def _allowed_today(self, kind: str) -> bool:
+        return self._notice_gate is None or self._notice_gate.allow(kind)
 
     def _remote_status(self, cfg: dict) -> Optional[RemoteStatus]:
         """The backend check, only for a backend the user set up, else None."""

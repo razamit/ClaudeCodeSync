@@ -19,6 +19,8 @@ from claude_cfg.history_folder_manager import HistoryFolderDependencies, History
 from claude_cfg.history_folder_status import read_folder_status
 from claude_cfg.history_key_setup import FolderEncryptionChoice, FolderEncryptionMode, HistoryKeySetup
 from claude_cfg.history_scan import HistoryScanManager
+from claude_cfg.machine_binding import build_machine_binding
+from claude_cfg.machine_bound_folder_switch import MachineBoundFolderSwitch
 from claude_cfg.paths import computer_id_file, history_dir, history_key_file, state_file
 from claude_cfg.providers import get_provider
 from claude_cfg.sync_state import SyncStateStore
@@ -64,13 +66,13 @@ def _source_store(cfg: dict):
     return core.build_snapshot_store(cfg, get_provider(cfg), allow_plain=True, never_prompt=True)
 
 
-def build_folder_manager() -> HistoryFolderManager:
+def build_folder_manager(id_store: Optional[ComputerIdStore] = None) -> HistoryFolderManager:
     return HistoryFolderManager(
         HistoryFolderDependencies(
             load_config=load_or_create_config,
             save_config=cfg_mod.save,
             state_store=SyncStateStore(state_file()),
-            id_store=ComputerIdStore(computer_id_file()),
+            id_store=id_store or ComputerIdStore(computer_id_file()),
             key_setup=HistoryKeySetup(history_key_file()),
             default_history_path=history_dir(),
             source_store=_source_store,
@@ -82,7 +84,9 @@ def build_folder_manager() -> HistoryFolderManager:
 def folder_show(as_json: bool = JSON_OPTION) -> None:
     """Show where the history is saved, this computer's id and the key file's path. Changes nothing."""
     with reported_errors():
-        status = read_folder_status(_saved_or_default_config(), ComputerIdStore(computer_id_file()).load())
+        cfg = _saved_or_default_config()
+        copied = build_machine_binding().settings_copied(cfg)
+        status = read_folder_status(cfg, ComputerIdStore(computer_id_file()).load(), copied)
     if as_json:
         print_json(status.to_dict())
     else:
@@ -115,7 +119,7 @@ def folder_use(
     """Save this computer's history in its own subfolder of FOLDER, copying the versions saved so far."""
     choice = _choice(encrypt, no_encrypt, key_file)
     with reported_errors():
-        result = build_folder_manager().use_folder(folder, choice, replace_backend)
+        result = MachineBoundFolderSwitch(build_folder_manager).use_folder(folder, choice, replace_backend)
     print_switch_result(result, "History folder set")
 
 
@@ -130,5 +134,5 @@ def folder_use_default(
     """Go back to the default local history folder, copying the versions saved so far. Not encrypted unless asked."""
     choice = _choice(encrypt, no_encrypt, key_file, default=FolderEncryptionMode.PLAIN)
     with reported_errors():
-        result = build_folder_manager().use_default(choice, replace_backend, copy_versions=not no_copy)
+        result = MachineBoundFolderSwitch(build_folder_manager).use_default(choice, replace_backend, copy_versions=not no_copy)
     print_switch_result(result, "Back to the default history folder")

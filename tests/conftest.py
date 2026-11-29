@@ -3,6 +3,7 @@ import typer.rich_utils
 
 import claude_cfg.paths as paths_mod
 from claude_cfg.command_runner import SubprocessCommandRunner
+from claude_cfg.machine_identity import PlatformMachineIdentity
 from claude_cfg.mcp_cli_preflight import CLAUDE_CODE_SESSION_ENV
 from claude_cfg.passphrase import PASSPHRASE_ENV_VAR
 from claude_cfg.program_name import PROGRAM_NAME_ENV
@@ -54,3 +55,22 @@ def no_real_commands(monkeypatch):
         raise RealCommandRunAttempted(f"A test tried to run a real command: {arguments[0]!r}")
 
     monkeypatch.setattr(SubprocessCommandRunner, "run", refuse)
+
+
+FAKE_MACHINE_IDENTIFIER = "fake-machine-identifier-of-the-test-computer"
+
+
+class FakeMachineIdentity:
+    """The machine identifier every test sees. Set ``value`` to act as
+    another machine, or to None for one whose identifier cannot be read."""
+
+    def __init__(self) -> None:
+        self.value = FAKE_MACHINE_IDENTIFIER
+
+
+@pytest.fixture(autouse=True)
+def fake_machine_identity(monkeypatch):
+    """No test runs ``ioreg``, reads ``/etc/machine-id`` or the registry."""
+    fake = FakeMachineIdentity()
+    monkeypatch.setattr(PlatformMachineIdentity, "read", lambda self: fake.value)
+    return fake

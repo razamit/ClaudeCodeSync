@@ -32,6 +32,8 @@ class FolderStatus:
     versions: Optional[int]
     problem: Optional[str]
     autosave_on: bool
+    # Copied from another computer, so saving to the chosen folder is refused.
+    copied_from_another_computer: bool = False
 
     def to_dict(self) -> dict:
         def text(path: Optional[Path]) -> Optional[str]:
@@ -50,6 +52,7 @@ class FolderStatus:
             "available": self.problem is None,
             "problem": self.problem,
             "autosave": self.autosave_on,
+            "copied_from_another_computer": self.copied_from_another_computer,
         }
 
 
@@ -68,8 +71,11 @@ def _version_count(path: Optional[Path], problem: Optional[str]) -> Optional[int
     return len(SnapshotIndexManager(ReadOnlyLocalProvider(path)).list_parsed_keys())
 
 
-def read_folder_status(cfg: dict, computer_id: Optional[str]) -> FolderStatus:
-    """The current setup. ``computer_id`` is this computer's saved id, if any."""
+def read_folder_status(
+    cfg: dict, computer_id: Optional[str], copied_from_another_computer: bool = False
+) -> FolderStatus:
+    """The current setup. ``computer_id`` is this computer's saved id, if any.
+    ``copied_from_another_computer`` comes from :mod:`claude_cfg.machine_binding`."""
     settings = history_folder_settings(cfg)
     history_path = local_history_path(cfg)
     problem = folder_problem(cfg)
@@ -86,4 +92,5 @@ def read_folder_status(cfg: dict, computer_id: Optional[str]) -> FolderStatus:
         versions=_version_count(history_path, problem),
         problem=problem,
         autosave_on=is_autosave_enabled(cfg),
+        copied_from_another_computer=copied_from_another_computer,
     )
