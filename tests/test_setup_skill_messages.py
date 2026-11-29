@@ -22,7 +22,7 @@ FRAGMENT_SITUATIONS = {
     "A copy of the old config is at": (situations.backend_replaced, 0),
     "add --no-copy": (situations.drive_missing_on_going_back, 1),
     "cannot write to": (situations.folder_not_writable, 1),
-    "is the history of the computer": (situations.computer_subfolder_given, 1),
+    "looks like the history of one computer": (situations.computer_subfolder_given, 1),
     "running on this computer right now": (situations.switch_while_busy, 1),
     "A different key file is already set up": (situations.other_key_file_after_going_back, 1),
     "Nothing was copied and nothing was switched": (situations.back_to_the_drive_after_no_copy, 1),
@@ -34,11 +34,6 @@ FRAGMENT_SITUATIONS = {
     "is not encrypted although other versions there are": (situations.plain_version_in_encrypted_history, 1),
     "Kept": (situations.preview_keeping_files_of_this_computer, 0),
 }
-
-# Fragments the skill also waits for after another command, and that situation.
-FRAGMENT_ALSO_AFTER = [
-    ("is the history of the computer", situations.computer_subfolder_scanned, 1),
-]
 
 
 @pytest.fixture(autouse=True)
@@ -64,12 +59,31 @@ def test_the_fragment_is_in_the_output_of_its_situation(world, fragment):
     assert fragment in ran.text, ran.output
 
 
-@pytest.mark.parametrize("fragment, situation, exit_code", FRAGMENT_ALSO_AFTER)
-def test_the_fragment_is_also_in_the_output_of_its_other_situation(world, fragment, situation, exit_code):
-    assert fragment in SetupSkillText().fragments()
-    ran = situation(world)
-    assert ran.exit_code == exit_code, ran.output
-    assert fragment in ran.text, ran.output
+def test_a_scan_of_one_computers_subfolder_lists_it_with_the_parent_hint_the_skill_asks_about(world):
+    """Step 4 asks about `parent_hint` before anything else; the scan itself
+    does not fail, and the refusal line belongs to `folder use` only."""
+    assert "`parent_hint`" in SetupSkillText().text
+    ran = situations.computer_subfolder_scanned(world)
+    assert ran.exit_code == 0, ran.output
+    assert ran.json()["parent_hint"] == str(world.drive)
+    assert "looks like the history of one computer" not in ran.output
+
+
+def test_after_does_not_open_with_this_key_the_right_key_file_works(world):
+    """The skill offers the key file those versions were saved with."""
+    situations.key_file_lost_then_new_key(world)
+    moved = world.root / "moved-away.key"
+    ran = world.run("folder", "use", world.drive, "--key-file", moved)
+    assert ran.exit_code == 0, ran.output
+
+
+def test_after_does_not_open_with_this_key_do_not_encrypt_works_when_this_computer_opens_them(world):
+    """Versions saved with the passphrase in the variable: encryption never
+    consults it, and "Do not encrypt" does."""
+    ran = situations.passphrase_versions_then_new_key(world)
+    assert ran.exit_code == 1 and "does not open with this key" in ran.text, ran.output
+    ran = world.run("folder", "use", world.drive, "--no-encrypt")
+    assert ran.exit_code == 0, ran.output
 
 
 def test_the_no_op_line_is_the_only_one_that_starts_with_already_saving_to(world):

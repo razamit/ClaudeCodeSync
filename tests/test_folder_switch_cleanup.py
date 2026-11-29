@@ -22,6 +22,7 @@ from claude_cfg.folder_switch_guard import SwitchCleanup
 from claude_cfg.history_copy import HistoryCopyManager
 from claude_cfg.history_folder_manager import _SwitchPlan
 from claude_cfg.history_key_setup import FolderEncryptionChoice, FolderEncryptionMode
+from claude_cfg.switch_leftovers import SwitchLeftovers
 from claude_cfg.paths import (
     CLAUDE_CFG_HOME_ENV,
     CLAUDE_CONFIG_DIR_ENV,
@@ -223,7 +224,9 @@ def test_a_config_that_cannot_be_read_after_the_write_started_keeps_everything(t
 
 def test_a_switch_plan_never_shows_the_config_in_its_repr(tmp_path):
     current = {"encryption": {"passphrase": "pw-only-here"}}
-    plan = _SwitchPlan(current, tmp_path, FolderEncryptionChoice(FolderEncryptionMode.PLAIN), SwitchCleanup(dict))
+    cleanup = SwitchCleanup(dict)
+    choice = FolderEncryptionChoice(FolderEncryptionMode.PLAIN)
+    plan = _SwitchPlan(current, tmp_path, choice, cleanup, SwitchLeftovers(cleanup.created))
     assert "pw-only-here" not in repr(plan)
 
 

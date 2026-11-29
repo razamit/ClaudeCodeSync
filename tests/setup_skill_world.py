@@ -21,6 +21,8 @@ from typing import List, Optional, Set
 from typer.testing import CliRunner
 
 from claude_cfg.cli import app
+from claude_cfg.passphrase import PASSPHRASE_ENV_VAR
+from claude_cfg.passphrase_verifier import create_verifier
 from claude_cfg.paths import (
     CLAUDE_CFG_HOME_ENV,
     CLAUDE_CONFIG_DIR_ENV,
@@ -145,6 +147,14 @@ class SetupWorld:
     def hold_switch_lock(self) -> None:
         autosave_lock_file().parent.mkdir(parents=True, exist_ok=True)
         autosave_lock_file().write_text("12345\n")
+
+    def encrypt_with_variable_passphrase(self, passphrase: str) -> None:
+        """Encryption with a passphrase this config does not save, given in
+        CLAUDE_CFG_PASSPHRASE for the rest of the test."""
+        config = json.loads(config_file().read_text())
+        config["encryption"] = {"enabled": True, "passphrase_verifier": create_verifier(passphrase)}
+        config_file().write_text(json.dumps(config))
+        self._monkeypatch.setenv(PASSPHRASE_ENV_VAR, passphrase)
 
     def make_backend(self, backend: Path) -> None:
         """Turn the current computer's config into a local backend set up with ``init``."""

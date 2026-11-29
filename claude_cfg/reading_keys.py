@@ -9,22 +9,25 @@ candidates, in the order they are tried:
 1. the key file the config names;
 2. the passphrase the config saves;
 3. the tool's own key file;
-4. ``CLAUDE_CFG_PASSPHRASE``, when it is set;
-5. the passphrase and the key file in the newest copy of an old config
-   (:mod:`claude_cfg.config_backup`), kept when a switch dropped them, so the
-   way back opens those versions on the same computer with no further step.
+4. the passphrase and the key file in each copy of an old config
+   (:mod:`claude_cfg.config_backup`), newest first, kept when a switch
+   dropped them, so the way back opens those versions on the same computer
+   with no further step. A copy that cannot be read is passed over;
+5. ``CLAUDE_CFG_PASSPHRASE``, when it is set.
 
-Each one carries the encryption settings that keep it. The variable's
-passphrase is never written into the config: with it, the settings are
-empty and the variable keeps being what opens those versions. The key text
-and the passphrase are never part of a repr.
+Each one carries the encryption settings that keep it. A passphrase a copy
+holds comes before the variable, so when both hold the same one it is
+carried as a saved passphrase. The variable's passphrase is never written
+into the config: with it, the settings are empty, the variable keeps being
+what opens those versions, and :attr:`ReadingKey.from_environment` says so.
+The key text and the passphrase are never part of a repr.
 """
 
 import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, List, Mapping, Optional
+from typing import Callable, List, Mapping, Optional, Tuple
 
 from claude_cfg.config import KEY_FILE_SETTING, VERIFIER_KEY, configured_key_file, encryption_settings
 from claude_cfg.encryption import SnapshotCipher
@@ -65,6 +68,8 @@ class ReadingKey:
 
     cipher: SnapshotCipher = field(repr=False)
     settings: dict = field(repr=False)
+    # Only CLAUDE_CFG_PASSPHRASE holds this one; it is never saved.
+    from_environment: bool = False
 
 
 @dataclass(frozen=True)
@@ -74,8 +79,8 @@ class ReadingKeySources:
     tool_key_path: Path
     cipher_factory: CipherFactory = field(repr=False)
     environment: Mapping[str, str] = field(default_factory=lambda: os.environ, repr=False)
-    # The newest copy of an old config, or None.
-    old_config: Optional[Path] = None
+    # Every copy of an old config, newest first.
+    old_configs: Tuple[Path, ...] = ()
 
 
 def _key_file_reader(path: Path, cipher_factory: CipherFactory) -> ReadingKey:
@@ -94,10 +99,8 @@ def _passphrase_reader(section: dict, cipher_factory: CipherFactory) -> Optional
     return ReadingKey(_LazyCipher(lambda: str(passphrase), cipher_factory), settings)
 
 
-def _old_config_section(path: Optional[Path]) -> dict:
-    """The encryption section of the old config copy; empty when unreadable."""
-    if path is None:
-        return {}
+def _old_config_section(path: Path) -> dict:
+    """The encryption section of an old config copy; empty when unreadable."""
     try:
         old_config = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -134,7 +137,7 @@ class _ReadingKeyList:
         if not passphrase or passphrase in self._passphrases:
             return
         self._passphrases.add(passphrase)
-        self.found.append(ReadingKey(_LazyCipher(lambda: passphrase, self._cipher_factory), {}))
+        self.found.append(ReadingKey(_LazyCipher(lambda: passphrase, self._cipher_factory), {}, from_environment=True))
 
 
 def reading_keys(current: dict, sources: ReadingKeySources) -> List[ReadingKey]:
@@ -144,10 +147,11 @@ def reading_keys(current: dict, sources: ReadingKeySources) -> List[ReadingKey]:
     keys.add_key_file(configured_key_file(current), must_exist=False)
     keys.add_passphrase(encryption_settings(current))
     keys.add_key_file(sources.tool_key_path)
+    for old_config in sources.old_configs:
+        old_section = _old_config_section(old_config)
+        keys.add_passphrase(old_section)
+        keys.add_key_file(_absolute_path(old_section.get(KEY_FILE_SETTING)))
     keys.add_environment_passphrase(sources.environment.get(PASSPHRASE_ENV_VAR, ""))
-    old_section = _old_config_section(sources.old_config)
-    keys.add_passphrase(old_section)
-    keys.add_key_file(_absolute_path(old_section.get(KEY_FILE_SETTING)))
     return keys.found
 
 

@@ -7,12 +7,17 @@ switch makes before it changes the config and removes exactly that again
 when the switch fails, so a retry starts from the same place:
 
 - a file it watched (the key file, this computer's id file) is removed only
-  when it did not exist before;
+  when it did not exist before, and not when its ``keep_when`` says what
+  was left behind still needs it;
 - a file the copy reports it wrote (a version file, a new ``index.json``) is
   removed;
-- a folder it watched (this computer's subfolder and its ``snapshots/``) is
-  removed only when it did not exist before and is empty by then, and only
-  with ``rmdir``.
+- a folder it made, or watched and found missing (this computer's subfolder
+  and its ``snapshots/``), is removed only when it is empty by then, and
+  only with ``rmdir``.
+
+What could not be removed and what was kept on purpose stay listed in
+:attr:`CreatedPaths.stayed` and :attr:`CreatedPaths.kept`, so the error can
+name them.
 
 Nothing is ever removed recursively. A subfolder in a synced folder can
 receive versions from the sync app while the switch runs, and removing
@@ -25,8 +30,9 @@ written never removes what it names.
 import copy
 import json
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Iterator, List, Optional, Tuple
+from typing import Callable, Iterator, List, Optional
 
 from claude_cfg.errors import HistoryFolderError
 from claude_cfg.exclusive_lock import ExclusiveFileLock
@@ -58,28 +64,50 @@ class SwitchLock:
             self._lock.release()
 
 
+@dataclass(frozen=True)
+class _Entry:
+    kind: str
+    path: Path
+    existed: bool
+    # Asked at cleanup time: True keeps this file although the switch made it.
+    keep_when: Optional[Callable[[], bool]] = None
+
+
 class CreatedPaths:
     """Paths a switch may create, removed again on failure, newest first."""
 
     def __init__(self) -> None:
-        self._entries: List[Tuple[str, Path, bool]] = []
+        self._entries: List[_Entry] = []
+        # After remove_new: the files the switch wrote, what could not be
+        # removed, and what was kept on purpose.
+        self.wrote: List[Path] = []
+        self.stayed: List[Path] = []
+        self.kept: List[Path] = []
 
-    def watch(self, path: Path) -> bool:
+    def watch(self, path: Path, keep_when: Optional[Callable[[], bool]] = None) -> bool:
         """Remember whether the file ``path`` exists now. True when it does
-        not, so this switch would be the one that creates it."""
-        return self._remember(_FILE, path)
+        not, so this switch would be the one that creates it. ``keep_when``
+        is asked before removing it, after everything newer was removed."""
+        return self._remember(_FILE, path, keep_when)
 
     def watch_folder(self, path: Path) -> bool:
         """Like :meth:`watch` for a folder, which is only ever removed empty."""
-        return self._remember(_FOLDER, path)
+        return self._remember(_FOLDER, path, None)
+
+    def made_folder(self, path: Path) -> None:
+        """This switch's own ``mkdir`` made the folder ``path``."""
+        self._entries.append(_Entry(_FOLDER, path, False))
 
     def written(self, path: Path) -> None:
         """This switch wrote the file ``path``, which did not exist before."""
-        self._entries.append((_WRITTEN, path, False))
+        self._entries.append(_Entry(_WRITTEN, path, False))
 
-    def _remember(self, kind: str, path: Path) -> bool:
+    def written_files(self) -> List[Path]:
+        return [entry.path for entry in self._entries if entry.kind == _WRITTEN]
+
+    def _remember(self, kind: str, path: Path, keep_when: Optional[Callable[[], bool]]) -> bool:
         is_new = not path.exists()
-        self._entries.append((kind, path, not is_new))
+        self._entries.append(_Entry(kind, path, not is_new, keep_when))
         return is_new
 
     def forget(self) -> None:
@@ -89,18 +117,40 @@ class CreatedPaths:
     def remove_new(self) -> None:
         """Remove what this switch made, newest first. Best effort: a path
         that cannot be removed, or a folder that is not empty, stays."""
-        for kind, path, existed in reversed(self._entries):
-            if existed:
+        self.wrote, self.stayed, self.kept = self.written_files(), [], []
+        for entry in reversed(self._entries):
+            if entry.existed:
                 continue
-            try:
-                if kind == _FOLDER:
-                    if path.is_dir():
-                        path.rmdir()
-                elif path.is_file() or path.is_symlink():
-                    path.unlink()
-            except OSError:
-                continue
+            if _keeps(entry):
+                self.kept.append(entry.path)
+            elif not _remove(entry):
+                self.stayed.append(entry.path)
         self._entries.clear()
+
+
+def _keeps(entry: _Entry) -> bool:
+    """Whether ``entry`` is kept on purpose. A check that fails keeps it:
+    when unsure, nothing is removed."""
+    if entry.keep_when is None:
+        return False
+    try:
+        return entry.keep_when()
+    except Exception:  # noqa: BLE001 - unsure means keep
+        return True
+
+
+def _remove(entry: _Entry) -> bool:
+    """Remove one path, a folder only when empty. False when it is still there."""
+    path = entry.path
+    try:
+        if entry.kind == _FOLDER:
+            if path.is_dir():
+                path.rmdir()
+        elif path.is_file() or path.is_symlink():
+            path.unlink()
+    except OSError:
+        return False
+    return True
 
 
 def _as_saved(config: dict) -> dict:

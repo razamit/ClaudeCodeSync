@@ -21,7 +21,8 @@ from claude_cfg.snapshot_index import SnapshotIndexManager
 def unreadable_after_switch_message(snapshot_id: int) -> str:
     return (
         f"Version {snapshot_id} already in the target is encrypted with another key or a "
-        "passphrase, so this switch would leave it unreadable. Nothing was switched."
+        "passphrase, or its file is damaged or not fully downloaded, so this switch would leave "
+        "it unreadable. Nothing was switched."
     )
 
 

@@ -119,7 +119,7 @@ def test_another_computers_subfolder_is_refused_and_the_parent_is_named(tmp_path
     code, text = _run("folder", "use", other, "--no-encrypt")
     assert code == 1
     assert text == (
-        f"{other} is the history of the computer laptop-aaaaaa, not a folder to keep histories in. "
+        f"{other} looks like the history of one computer, not a folder to keep histories in. "
         f"You probably meant its parent folder, {drive}. Nothing was changed."
     )
     assert read_tree(other) == before and _local_path() == str(history_dir())
@@ -135,7 +135,7 @@ def test_a_computers_subfolder_typed_in_other_letter_case_is_refused(tmp_path):
         pytest.skip("needs a disk that ignores letter case")
     before = read_tree(other)
     code, text = _run("folder", "use", typed, "--no-encrypt")
-    assert code == 1 and "is the history of the computer" in text and text.endswith("Nothing was changed.")
+    assert code == 1 and "looks like the history of one computer" in text and text.endswith("Nothing was changed.")
     assert read_tree(other) == before and _local_path() == str(history_dir())
 
 
@@ -148,7 +148,7 @@ def test_another_computers_subfolder_with_no_version_yet_is_refused(tmp_path):
     code, text = _run("folder", "use", not_saved_yet, "--no-encrypt")
     assert code == 1
     assert text == (
-        f"{not_saved_yet} is the history of the computer desktop-bbbbbb, not a folder to keep "
+        f"{not_saved_yet} looks like the history of one computer, not a folder to keep "
         f"histories in. You probably meant its parent folder, {drive}. Nothing was changed."
     )
     assert list(not_saved_yet.iterdir()) == []

@@ -25,6 +25,7 @@ SETUP_QUESTIONS = [
     "Ask what they want to do",
     "Ask for the folder's full path",
     "ask for the path again, with",
+    "Ask whether they meant its parent folder",
     "ask whether to restore settings from one of them",
     "ask whether to save this computer's history in the folder instead",
     "ask for the full path of their copy of the key file",
@@ -40,6 +41,8 @@ SETUP_QUESTIONS = [
     "Ask whether to use the parent folder",
     'Offer "Encrypt with this computer\'s key"',
     "Ask for the full path of their copy of that key file",
+    "Ask which of the two they want",
+    "ask for the full path of their copy of it",
 ]
 # Each confirmation, and the command it must come before.
 CONFIRMATIONS = [

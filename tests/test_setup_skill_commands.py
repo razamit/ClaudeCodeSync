@@ -188,10 +188,11 @@ def test_every_option_the_skill_names_is_in_the_help_of_a_command_it_runs(world)
 
 
 def test_every_json_key_the_skill_names_is_in_the_real_output(world):
-    situations.partly_encrypted_history(world)
+    subfolder_of_a, _ = situations.partly_encrypted_history(world)
     shown = world.run("folder", "show", "--json").json()
     scanned = world.run("folder", "scan", world.drive, "--json").json()
-    keys = set(shown) | set(scanned) | set(scanned["histories"][0])
+    one_computer = world.run("folder", "scan", subfolder_of_a, "--json").json()
+    keys = set(shown) | set(scanned) | set(scanned["histories"][0]) | set(one_computer)
     for key in SKILL.json_keys() - {KIND_ROOT}:
         assert key in keys, key
     assert f"`{KIND_ROOT}`" in SKILL.text

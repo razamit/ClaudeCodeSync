@@ -130,6 +130,18 @@ def key_file_lost_then_new_key(world: SetupWorld) -> Ran:
     return ran
 
 
+def passphrase_versions_then_new_key(world: SetupWorld) -> Ran:
+    """A version in the subfolder saved with a passphrase that only the
+    variable holds, then a new key is chosen for that folder."""
+    world.use("v")
+    world.save("v-1", "first")
+    assert world.run("folder", "use", world.drive, "--no-encrypt").exit_code == 0
+    world.encrypt_with_variable_passphrase("passphrase-only-in-the-variable")
+    world.save("v-2", "second, with the passphrase")
+    assert world.run("folder", "use-default", "--no-encrypt").exit_code == 0
+    return world.run("folder", "use", world.drive, "--encrypt")
+
+
 def damaged_version_in_the_target(world: SetupWorld) -> Ran:
     world.use("p")
     world.save("p-1", "first")

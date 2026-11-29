@@ -15,6 +15,7 @@ from claude_cfg.copied_settings_message import copied_settings_status_text
 from claude_cfg.history_folder_manager import FolderSwitchResult
 from claude_cfg.history_folder_status import SETUP_BACKEND, SETUP_FOLDER, FolderStatus
 from claude_cfg.history_scan import KIND_ROOT, FoundHistory, ScanResult
+from claude_cfg.passphrase import PASSPHRASE_ENV_VAR
 from claude_cfg.program_name import command_hint, uses_slash_commands
 
 ROOT_LABEL = "History at the top of this folder (made by `claude-cfg init`)"
@@ -82,7 +83,9 @@ def _print_skipped(skipped_folders: int) -> None:
         )
 
 
-def print_scan(folder: Path, scanned: ScanResult) -> None:
+def print_scan(folder: Path, scanned: ScanResult, parent_hint: Optional[Path] = None) -> None:
+    """``parent_hint``: the parent folder, when ``folder`` looks like one
+    computer's history rather than the folder that holds them."""
     if not scanned.histories:
         console.print(f"No history found in {shown(folder)}.")
         _print_skipped(scanned.skipped_folders)
@@ -92,6 +95,11 @@ def print_scan(folder: Path, scanned: ScanResult) -> None:
         console.print(f"  {_history_line(found)}")
         console.print(f"    [dim]{shown(found.path)}[/dim]")
     _print_skipped(scanned.skipped_folders)
+    if parent_hint is not None:
+        console.print(
+            "This folder looks like the history of one computer. To see every computer's "
+            f"history, scan its parent folder, {shown(parent_hint)}."
+        )
 
 
 def _copy_lines(result: FolderSwitchResult) -> List[str]:
@@ -144,4 +152,6 @@ def print_switch_result(result: FolderSwitchResult, heading: str) -> None:
         console.print(f"  A copy of the old config is at {shown(result.config_backup)}. It keeps the settings this switch replaced.")
     for line in _copy_lines(result) + _key_lines(result):
         console.print(f"  {line}")
+    if result.needs_passphrase_variable:
+        console.print(f"  The earlier versions in this folder open only while {PASSPHRASE_ENV_VAR} is set.")
     console.print(f"  Automatic saving is {'on' if result.autosave_on else 'off'}.")

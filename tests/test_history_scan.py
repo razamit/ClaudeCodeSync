@@ -159,14 +159,41 @@ def test_an_unreadable_child_folder_does_not_end_the_scan(drive):
     assert len(json.loads(result.output)["histories"]) == 3
 
 
-def test_scanning_one_computers_subfolder_names_its_parent(drive):
+def test_scanning_one_computers_subfolder_lists_it_and_hints_at_its_parent(drive):
     subfolder = drive / "laptop-aaaaaa"
     result = runner.invoke(app, ["folder", "scan", str(subfolder), "--json"])
-    assert result.exit_code == 1
-    assert " ".join(result.output.split()) == (
-        f"{subfolder} is the history of the computer laptop-aaaaaa, not a folder to keep "
-        f"histories in. You probably meant its parent folder, {drive}. Nothing was changed."
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.output)
+    assert document["parent_hint"] == str(drive)
+    assert [(h["kind"], h["versions"]) for h in document["histories"]] == [("root", 3)]
+    text = runner.invoke(app, ["folder", "scan", str(subfolder)])
+    assert text.exit_code == 0
+    assert (
+        f"This folder looks like the history of one computer. To see every computer's history, "
+        f"scan its parent folder, {drive}." in " ".join(text.output.split())
     )
+
+
+def test_a_folder_of_the_users_own_named_like_an_id_is_listed_with_the_hint(tmp_path):
+    """A history made by ``init`` in ``Backups/claude-202610``: six digits
+    look like an id's suffix, so the scan lists it and only hints."""
+    backups = tmp_path / "Backups"
+    save_versions(backups / "claude-202610", tmp_path / "src", ["october"])
+    result = runner.invoke(app, ["folder", "scan", str(backups / "claude-202610"), "--json"])
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.output)
+    assert document["parent_hint"] == str(backups)
+    assert [h["kind"] for h in document["histories"]] == ["root"]
+
+
+def test_no_hint_for_a_folder_not_named_like_an_id_or_holding_no_history(drive, tmp_path):
+    for folder in (drive, drive / "unrelated"):
+        document = json.loads(runner.invoke(app, ["folder", "scan", str(folder), "--json"]).output)
+        assert "parent_hint" not in document
+    empty = tmp_path / "laptop-cccccc"
+    empty.mkdir()
+    result = runner.invoke(app, ["folder", "scan", str(empty)])
+    assert result.exit_code == 0 and "looks like the history" not in result.output
 
 
 def test_on_a_copied_tool_folder_no_history_is_marked_as_this_computers(drive, fake_machine_identity):

@@ -16,7 +16,7 @@ from claude_cfg.computer_id import ComputerIdStore
 from claude_cfg.config_backup import ConfigFileBackup
 from claude_cfg.default_history import build_default_config, load_or_create_config
 from claude_cfg.exclusive_lock import ExclusiveFileLock
-from claude_cfg.history_folder import refuse_computer_history, resolve_existing_folder
+from claude_cfg.history_folder import looks_like_computer_history, resolve_existing_folder
 from claude_cfg.history_folder_manager import HistoryFolderDependencies, HistoryFolderManager
 from claude_cfg.history_folder_status import read_folder_status
 from claude_cfg.history_key_setup import FolderEncryptionChoice, HistoryKeySetup
@@ -127,16 +127,19 @@ def folder_scan(
     """List the histories in a folder, one per computer. Changes nothing and creates nothing."""
     with reported_errors():
         resolved = resolve_existing_folder(folder)
-        refuse_computer_history(resolved)
         scanned = HistoryScanManager(_this_computer_id()).scan(resolved)
+    parent_hint = resolved.parent if looks_like_computer_history(resolved) else None
     if as_json:
-        print_json({
+        document = {
             "folder": str(resolved),
             "histories": [found.to_dict() for found in scanned.histories],
             "skipped_folders": scanned.skipped_folders,
-        })
+        }
+        if parent_hint is not None:
+            document["parent_hint"] = str(parent_hint)
+        print_json(document)
     else:
-        print_scan(resolved, scanned)
+        print_scan(resolved, scanned, parent_hint)
 
 
 @folder_app.command("use")

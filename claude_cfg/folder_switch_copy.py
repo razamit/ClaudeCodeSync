@@ -10,7 +10,9 @@ newest encrypted version that only the target holds
 - with a key for the target, a version that key does not open stops the
   switch before the config is written;
 - without encryption, the reading key that opened the versions left
-  encrypted in the target is kept in the config (:mod:`claude_cfg.reading_keys`).
+  encrypted in the target is kept in the config (:mod:`claude_cfg.reading_keys`),
+  except ``CLAUDE_CFG_PASSPHRASE``, which is never saved: the outcome then
+  says that those versions open only while it is set.
 """
 
 from dataclasses import dataclass, field
@@ -51,6 +53,7 @@ class CopyOutcome:
 
     report: Optional[CopyReport]
     reading_settings: Optional[dict] = field(default=None, repr=False)
+    needs_passphrase_variable: bool = False
 
 
 class FolderSwitchCopy:
@@ -72,7 +75,8 @@ class FolderSwitchCopy:
             reader_index = self._check_target_only(request, report, readers)
         if request.choice.encrypts or reader_index is None:
             return CopyOutcome(report)
-        return CopyOutcome(report, dict(readers[reader_index].settings))
+        reader = readers[reader_index]
+        return CopyOutcome(report, dict(reader.settings), needs_passphrase_variable=reader.from_environment)
 
     def _copy(self, request: CopyRequest, readers: List[ReadingKey]) -> Optional[CopyReport]:
         if not is_automatic_default(request.current):

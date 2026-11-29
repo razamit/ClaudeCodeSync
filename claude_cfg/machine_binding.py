@@ -113,6 +113,11 @@ class MachineBoundIdStore:
     def load(self) -> Optional[str]:
         return self._ids.load()
 
+    @property
+    def pending_id(self) -> Optional[str]:
+        """The new id this switch uses on a copy, not kept yet; else None."""
+        return self._pending_id
+
     def load_or_create(self) -> str:
         if self._binding.copied_here():
             self._pending_id = make_new_computer_id()

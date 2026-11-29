@@ -192,8 +192,9 @@ def test_a_new_key_over_a_version_only_the_target_holds_is_refused(tmp_path, mon
     code, text = _run("folder", "use-default", "--encrypt")
     assert code == 1
     assert text == (
-        "Version 1 already in the target is encrypted with another key or a passphrase, so this "
-        "switch would leave it unreadable. Nothing was switched."
+        "Version 1 already in the target is encrypted with another key or a passphrase, or its "
+        "file is damaged or not fully downloaded, so this switch would leave it unreadable. "
+        "Nothing was switched."
     )
     assert _local_path() == str(_subfolder(drive))
     assert sorted(path.name[:3] for path in (history_dir() / "snapshots").iterdir()) == ["001"]

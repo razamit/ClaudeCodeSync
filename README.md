@@ -295,7 +295,7 @@ claude-cfg restore --point 3  # restore a specific snapshot
 | `claude-cfg folder show [--json]` | Show where this computer's history is saved, whether it is encrypted, the key file's path and the number of versions. Changes nothing |
 | `claude-cfg folder scan FOLDER [--json]` | List the histories in a folder, one per computer. Changes nothing and creates nothing |
 | `claude-cfg folder use FOLDER --encrypt\|--no-encrypt\|--key-file FILE` | Save this computer's history in its own subfolder of an existing FOLDER, copying the versions saved so far. Give exactly one of the three. Automatic saving keeps its setting. `--replace-backend` replaces a backend set up with `init` and turns automatic saving on |
-| `claude-cfg folder use-default [--no-copy]` | Go back to the default local folder, copying the versions back. `--no-copy` switches without copying, for when the chosen folder is gone; the versions stay there |
+| `claude-cfg folder use-default [--no-copy]` | Go back to the default local folder, copying the versions back. `--no-copy` switches without copying, for when the chosen folder is gone for good; the versions stay there |
 | `claude-cfg integrate install\|remove\|status` | Manage the Claude Code session hooks and the `/cfg-push` skill |
 | `claude-cfg session-hook start\|end` | What the session hooks run. They never prompt and always exit 0. You do not need to run them yourself |
 

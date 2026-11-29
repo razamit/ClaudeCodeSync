@@ -11,7 +11,9 @@ verified, and only then is the config switched. Until that last step the
 previous setup is untouched, the old history is never deleted, and what
 this switch made (a key file, an id file, the version files it copied, a new
 subfolder once it is empty again) is removed again if it fails
-(:mod:`claude_cfg.folder_switch_guard`). A switch that writes a config
+(:mod:`claude_cfg.folder_switch_guard`), except the id file and key file
+that what could not be removed still needs (:mod:`claude_cfg.switch_leftovers`).
+A switch that writes a config
 without a passphrase or key file the old one held keeps a copy of the old
 config first (:mod:`claude_cfg.config_backup`).
 """
@@ -19,7 +21,7 @@ config first (:mod:`claude_cfg.config_backup`).
 import os
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Callable, Mapping, Optional
+from typing import Callable, Mapping, Optional, Tuple
 
 from claude_cfg.computer_id import ComputerIdStore
 from claude_cfg.config import configured_key_file, is_automatic_default, is_autosave_enabled
@@ -41,6 +43,7 @@ from claude_cfg.private_file import PRIVATE_DIR_MODE, make_private_dirs
 from claude_cfg.reading_keys import ReadingKeySources
 from claude_cfg.snapshot_keys import SNAPSHOT_PREFIX
 from claude_cfg.snapshot_store import SnapshotStore
+from claude_cfg.switch_leftovers import SwitchLeftovers, cleaned_up_on_failure
 from claude_cfg.sync_state import SyncStateStore
 
 REPLACE_BACKEND_OPTION = "--replace-backend"
@@ -93,6 +96,8 @@ class FolderSwitchResult:
     not_copied_from: Optional[Path] = None
     # The copy of the old config kept when the switch dropped settings from it.
     config_backup: Optional[Path] = None
+    # The versions left encrypted in the target open only with CLAUDE_CFG_PASSPHRASE.
+    needs_passphrase_variable: bool = False
 
 
 @dataclass(frozen=True)
@@ -123,6 +128,7 @@ class _SwitchPlan:
     target: Path
     choice: FolderEncryptionChoice
     cleanup: SwitchCleanup = field(repr=False)
+    leftovers: SwitchLeftovers = field(repr=False)
 
 
 class HistoryFolderManager:
@@ -139,30 +145,30 @@ class HistoryFolderManager:
             current = self._deps.load_config()
             require_switchable(current, replace_backend)
             cleanup = SwitchCleanup(self._deps.load_config)
-            try:
-                return self._use_folder_locked(raw_folder, chosen, current, choice, cleanup)
-            except BaseException:
-                cleanup.after_failure()
-                raise
+            leftovers = SwitchLeftovers(cleanup.created, chosen)
+            with cleaned_up_on_failure(cleanup, leftovers):
+                return self._use_folder_locked(raw_folder, chosen, current, choice, (cleanup, leftovers))
 
     def _use_folder_locked(
-        self, raw_folder: str, chosen: Path, current: dict, choice: FolderEncryptionChoice, cleanup: SwitchCleanup
+        self, raw_folder: str, chosen: Path, current: dict, choice: FolderEncryptionChoice,
+        guards: Tuple[SwitchCleanup, SwitchLeftovers],
     ) -> FolderSwitchResult:
-        cleanup.created.watch(self._deps.id_store.path)
+        cleanup, leftovers = guards
+        leftovers.watch_id_file(self._deps.id_store.path)
         settings = HistoryFolderSettings(chosen, self._deps.id_store.load_or_create())
         if self._is_current_setup(current, settings.computer_folder, choice):
             return self._unchanged(current)
-        plan = _SwitchPlan(current, settings.computer_folder, choice, cleanup)
+        leftovers.target = settings.computer_folder
+        plan = _SwitchPlan(current, settings.computer_folder, choice, cleanup, leftovers)
         prepared = self._prepare_key(plan, chosen)
-        self._watch_history_folder(plan)
         try:
-            if not settings.computer_folder.is_dir():
-                settings.computer_folder.mkdir(mode=PRIVATE_DIR_MODE)
+            self._make_computer_folder(plan)
             outcome = self._copy(plan, prepared, create_missing=False, copy_versions=True)
         except OSError:
             raise HistoryFolderError(cannot_write_message(expand_home(raw_folder))) from None
         encryption = encryption_section(prepared, outcome.reading_settings)
-        return self._switch(plan, folder_config(current, settings, encryption), outcome.report, prepared)
+        result = self._switch(plan, folder_config(current, settings, encryption), outcome.report, prepared)
+        return replace(result, needs_passphrase_variable=outcome.needs_passphrase_variable)
 
     def use_default(
         self,
@@ -182,15 +188,15 @@ class HistoryFolderManager:
             current = self._deps.load_config()
             require_switchable(current, replace_backend)
             cleanup = SwitchCleanup(self._deps.load_config)
-            try:
-                return self._use_default_locked(current, choice, copy_versions, cleanup)
-            except BaseException:
-                cleanup.after_failure()
-                raise
+            leftovers = SwitchLeftovers(cleanup.created)
+            with cleaned_up_on_failure(cleanup, leftovers):
+                return self._use_default_locked(current, choice, copy_versions, (cleanup, leftovers))
 
     def _use_default_locked(
-        self, current: dict, choice: Optional[FolderEncryptionChoice], copy_versions: bool, cleanup: SwitchCleanup
+        self, current: dict, choice: Optional[FolderEncryptionChoice], copy_versions: bool,
+        guards: Tuple[SwitchCleanup, SwitchLeftovers],
     ) -> FolderSwitchResult:
+        cleanup, leftovers = guards
         target = self._deps.default_history_path
         if choice is None and self._saves_to(current, target):
             return self._unchanged(current)
@@ -199,7 +205,8 @@ class HistoryFolderManager:
             return self._unchanged(current)
         if copy_versions:
             require_copyable(current)
-        plan = _SwitchPlan(current, target, choice, cleanup)
+        leftovers.target = target
+        plan = _SwitchPlan(current, target, choice, cleanup, leftovers)
         prepared = self._prepare_key(plan, None)
         self._watch_history_folder(plan)
         try:
@@ -209,7 +216,10 @@ class HistoryFolderManager:
             raise HistoryFolderError(cannot_write_message(target)) from None
         encryption = encryption_section(prepared, outcome.reading_settings)
         updated = default_history_config(current, target, encryption)
-        result = self._switch(plan, updated, outcome.report, prepared)
+        result = replace(
+            self._switch(plan, updated, outcome.report, prepared),
+            needs_passphrase_variable=outcome.needs_passphrase_variable,
+        )
         left_behind = local_history_path(current) if is_automatic_default(current) else None
         if copy_versions or left_behind in (None, target):
             return result
@@ -241,8 +251,9 @@ class HistoryFolderManager:
         )
 
     def _prepare_key(self, plan: _SwitchPlan, chosen_folder: Optional[Path]) -> PreparedKey:
-        """The key for the switch; a key file it makes is removed if the switch fails."""
-        plan.cleanup.created.watch(self._deps.key_setup.tool_key_path)
+        """The key for the switch; a key file it makes is removed if the
+        switch fails, unless a version encrypted with it is left behind."""
+        plan.leftovers.watch_key_file(self._deps.key_setup.tool_key_path)
         return self._deps.key_setup.prepare(plan.choice, chosen_folder)
 
     @staticmethod
@@ -252,13 +263,27 @@ class HistoryFolderManager:
         plan.cleanup.created.watch_folder(plan.target)
         plan.cleanup.created.watch_folder(plan.target / _SNAPSHOTS_FOLDER)
 
+    @staticmethod
+    def _make_computer_folder(plan: _SwitchPlan) -> None:
+        """This computer's subfolder counts as made by this switch only when
+        its own ``mkdir`` made it: one the sync app brings down meanwhile is
+        not this switch's, so the cleanup leaves it."""
+        try:
+            plan.target.mkdir(mode=PRIVATE_DIR_MODE)
+        except FileExistsError:
+            if not plan.target.is_dir():
+                raise
+        else:
+            plan.cleanup.created.made_folder(plan.target)
+        plan.cleanup.created.watch_folder(plan.target / _SNAPSHOTS_FOLDER)
+
     def _copy(self, plan: _SwitchPlan, prepared: PreparedKey, create_missing: bool, copy_versions: bool) -> CopyOutcome:
         backup = self._deps.config_backup
         sources = ReadingKeySources(
             self._deps.key_setup.tool_key_path,
             self._deps.cipher_factory,
             environment=self._deps.environment,
-            old_config=backup.newest_copy() if backup is not None else None,
+            old_configs=backup.all_copies() if backup is not None else (),
         )
         request = CopyRequest(
             plan.current, plan.target, plan.choice, prepared, plan.cleanup.created, create_missing, copy_versions

@@ -116,9 +116,11 @@ def resolve_chosen_folder(raw: str) -> Path:
     return chosen
 
 
-def _is_computer_history(folder: Path) -> bool:
+def looks_like_computer_history(folder: Path) -> bool:
     """Named like a computer id (in any letter case, as a disk that ignores
-    case keeps what was typed) and holding a history."""
+    case keeps what was typed) and holding a history. A folder of the
+    user's own can look like this too (``claude-202610``), so ``folder scan``
+    only hints at the parent folder for it."""
     return is_computer_id(folder.name.casefold()) and holds_history(folder)
 
 
@@ -129,7 +131,7 @@ def _has_computer_sibling(folder: Path) -> bool:
     except OSError:
         return False
     own_name = folder.name.casefold()
-    return any(sibling.name.casefold() != own_name and _is_computer_history(sibling) for sibling in siblings)
+    return any(sibling.name.casefold() != own_name and looks_like_computer_history(sibling) for sibling in siblings)
 
 
 def is_computer_subfolder(folder: Path) -> bool:
@@ -145,11 +147,13 @@ def is_computer_subfolder(folder: Path) -> bool:
 def refuse_computer_history(chosen: Path) -> None:
     """A computer's own subfolder is a history, not a folder to keep histories
     in: a new subfolder would be made inside it. A history at the top of a
-    folder made by ``init`` is not named like a computer, so it passes."""
+    folder made by ``init`` is usually not named like a computer, so it
+    passes. The message does not claim to know: a folder of the user's own
+    can be named like an id."""
     if is_computer_subfolder(chosen):
         raise HistoryFolderError(
-            f"{chosen} is the history of the computer {chosen.name}, not a folder to keep "
-            f"histories in. You probably meant its parent folder, {chosen.parent}. Nothing was changed."
+            f"{chosen} looks like the history of one computer, not a folder to keep histories in. "
+            f"You probably meant its parent folder, {chosen.parent}. Nothing was changed."
         )
 
 

@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import Optional
 
 from claude_cfg.encryption import ENVELOPE_MAGIC, DeferredPassphraseCipher, SnapshotCipher, is_encrypted
-from claude_cfg.errors import HistoryFolderError, KeyFileError, SnapshotDamagedError, SnapshotIntegrityError
+from claude_cfg.errors import HistoryFolderError, KeyFileError, SnapshotDamagedError, SnapshotDecryptionError
+from claude_cfg.errors import SnapshotIntegrityError
 from claude_cfg.history_folder import expand_home, local_history_path, resolve_existing_folder
 from claude_cfg.history_key_file import read_key
 from claude_cfg.history_scan import holds_history
@@ -111,12 +112,13 @@ class OtherHistory:
     def holds_encrypted_versions(self) -> bool:
         """Whether any version in the history is encrypted: named so, or
         starting with the envelope, since anyone who can write to a shared
-        folder can rename a file."""
+        folder can rename a file. The names are checked first, so files are
+        opened (which in a streaming sync folder can download them) only
+        when no name says encrypted."""
         parsed = SnapshotIndexManager(self.provider()).list_parsed_keys()
-        return any(
-            item.key.endswith(ENCRYPTED_EXTENSION) or _starts_with_envelope(self.path / item.key)
-            for item in parsed
-        )
+        if any(item.key.endswith(ENCRYPTED_EXTENSION) for item in parsed):
+            return True
+        return any(_starts_with_envelope(self.path / item.key) for item in parsed)
 
     def store(self, allow_plain: bool = False) -> SnapshotStore:
         """A store that only reads. Unless ``allow_plain``, a plain version is
@@ -134,21 +136,30 @@ class OtherHistory:
         )
 
     def check_key_file(self) -> None:
-        """With a key file given, open the newest whole encrypted version, so
-        a wrong key file is caught before a version is picked. A version not
-        downloaded yet, or damaged, is passed over for the next newest; with
-        none whole, there is nothing to check the key file against."""
+        """With a key file given, open the newest encrypted version it can,
+        so a wrong key file is caught before a version is picked. A version
+        that cannot be read, is not downloaded yet or is damaged is passed
+        over for the next newest. One that does not decrypt is too, since a
+        file half downloaded fails the same way; the first such failure is
+        raised only when no version opens. With none readable, there is
+        nothing to check the key file against."""
         if self.key_file is None:
             return
         store = self.store(allow_plain=True)
+        first_failure: Optional[SnapshotDecryptionError] = None
         for entry in reversed(store.list_entries()):
             if not (entry.encrypted or entry.key.endswith(ENCRYPTED_EXTENSION)):
                 continue
             try:
                 store.fetch(entry)
-            except (SnapshotDamagedError, SnapshotIntegrityError):
+            except (SnapshotDamagedError, SnapshotIntegrityError, OSError):
+                continue
+            except SnapshotDecryptionError as failure:
+                first_failure = first_failure or failure
                 continue
             return
+        if first_failure is not None:
+            raise first_failure
 
 
 def _starts_with_envelope(path: Path) -> bool:
