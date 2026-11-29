@@ -17,7 +17,7 @@ from claude_cfg.history_folder import expand_home, is_same_or_inside
 from claude_cfg.history_key_file import install_key_copy, read_key, write_new_key_file
 
 
-class EncryptionMode(str, Enum):
+class FolderEncryptionMode(str, Enum):
     ENCRYPT = "encrypt"
     PLAIN = "plain"
     KEY_FILE = "key_file"
@@ -27,13 +27,13 @@ CHOICE_REQUIRED_MESSAGE = "Choose one of --encrypt, --no-encrypt or --key-file <
 
 
 @dataclass(frozen=True)
-class EncryptionChoice:
-    mode: EncryptionMode
+class FolderEncryptionChoice:
+    mode: FolderEncryptionMode
     key_file: Optional[Path] = None
 
     @property
     def encrypts(self) -> bool:
-        return self.mode is not EncryptionMode.PLAIN
+        return self.mode is not FolderEncryptionMode.PLAIN
 
     @classmethod
     def from_options(
@@ -41,18 +41,18 @@ class EncryptionChoice:
         encrypt: bool,
         no_encrypt: bool,
         key_file: Optional[str],
-        default: Optional[EncryptionMode] = None,
-    ) -> "EncryptionChoice":
+        default: Optional[FolderEncryptionMode] = None,
+    ) -> "FolderEncryptionChoice":
         """The one answer the options give. ValueError when they give none
         (and there is no default) or more than one."""
         given = [encrypt, no_encrypt, key_file is not None].count(True)
         if given > 1 or (given == 0 and default is None):
             raise ValueError(CHOICE_REQUIRED_MESSAGE)
         if key_file is not None:
-            return cls(EncryptionMode.KEY_FILE, _key_file_path(key_file))
+            return cls(FolderEncryptionMode.KEY_FILE, _key_file_path(key_file))
         if encrypt:
-            return cls(EncryptionMode.ENCRYPT)
-        return cls(EncryptionMode.PLAIN if no_encrypt else default)
+            return cls(FolderEncryptionMode.ENCRYPT)
+        return cls(FolderEncryptionMode.PLAIN if no_encrypt else default)
 
 
 def _key_file_path(raw: str) -> Path:
@@ -83,28 +83,28 @@ class HistoryKeySetup:
     def tool_key_path(self) -> Path:
         return self._tool_key_path
 
-    def already_satisfies(self, choice: EncryptionChoice) -> bool:
+    def already_satisfies(self, choice: FolderEncryptionChoice) -> bool:
         """Whether the key file in place already gives what ``choice`` asks for."""
         if not choice.encrypts:
             return True
         try:
             installed = read_key(self._tool_key_path)
-            return choice.mode is EncryptionMode.ENCRYPT or read_key(choice.key_file) == installed
+            return choice.mode is FolderEncryptionMode.ENCRYPT or read_key(choice.key_file) == installed
         except KeyFileError:
             return False
 
-    def prepare(self, choice: EncryptionChoice, chosen_folder: Optional[Path]) -> PreparedKey:
+    def prepare(self, choice: FolderEncryptionChoice, chosen_folder: Optional[Path]) -> PreparedKey:
         """The key for ``choice``. Refuses before writing anything when the
         key file cannot be written owner-only or would clash with another."""
-        if choice.mode is EncryptionMode.PLAIN:
+        if choice.mode is FolderEncryptionMode.PLAIN:
             return PreparedKey()
         existed = self._tool_key_path.exists()
-        if choice.mode is EncryptionMode.KEY_FILE:
+        if choice.mode is FolderEncryptionMode.KEY_FILE:
             self._refuse_key_inside(choice.key_file, chosen_folder)
             install_key_copy(choice.key_file, self._tool_key_path)
         elif not existed:
             write_new_key_file(self._tool_key_path)
-        copied_from = choice.key_file if choice.mode is EncryptionMode.KEY_FILE else None
+        copied_from = choice.key_file if choice.mode is FolderEncryptionMode.KEY_FILE else None
         return PreparedKey(self._tool_key_path, not existed, read_key(self._tool_key_path), copied_from)
 
     @staticmethod

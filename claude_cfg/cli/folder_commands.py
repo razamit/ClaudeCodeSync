@@ -17,7 +17,7 @@ from claude_cfg.default_history import build_default_config, load_or_create_conf
 from claude_cfg.history_folder import resolve_existing_folder
 from claude_cfg.history_folder_manager import HistoryFolderDependencies, HistoryFolderManager
 from claude_cfg.history_folder_status import read_folder_status
-from claude_cfg.history_key_setup import EncryptionChoice, EncryptionMode, HistoryKeySetup
+from claude_cfg.history_key_setup import FolderEncryptionChoice, FolderEncryptionMode, HistoryKeySetup
 from claude_cfg.history_scan import HistoryScanManager
 from claude_cfg.paths import computer_id_file, history_dir, history_key_file, state_file
 from claude_cfg.providers import get_provider
@@ -47,9 +47,9 @@ def _saved_or_default_config() -> dict:
         return build_default_config()
 
 
-def _choice(encrypt: bool, no_encrypt: bool, key_file: Optional[str], default=None) -> EncryptionChoice:
+def _choice(encrypt: bool, no_encrypt: bool, key_file: Optional[str], default=None) -> FolderEncryptionChoice:
     try:
-        return EncryptionChoice.from_options(encrypt, no_encrypt, key_file, default)
+        return FolderEncryptionChoice.from_options(encrypt, no_encrypt, key_file, default)
     except ValueError as error:
         raise typer.BadParameter(str(error)) from None
 
@@ -121,7 +121,7 @@ def folder_use_default(
     replace_backend: bool = REPLACE_BACKEND_OPTION,
 ) -> None:
     """Go back to the default local history folder, copying the versions saved so far. Not encrypted unless asked."""
-    choice = _choice(encrypt, no_encrypt, key_file, default=EncryptionMode.PLAIN)
+    choice = _choice(encrypt, no_encrypt, key_file, default=FolderEncryptionMode.PLAIN)
     with reported_errors():
         result = build_folder_manager().use_default(choice, replace_backend)
     print_switch_result(result, "Back to the default history folder")

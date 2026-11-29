@@ -21,7 +21,7 @@ from claude_cfg.errors import HistoryFolderError
 from claude_cfg.history_copy import CopyReport, HistoryCopyManager
 from claude_cfg.history_folder import HistoryFolderSettings, local_history_path, resolve_chosen_folder
 from claude_cfg.history_folder_config import default_history_config, encryption_section, folder_config
-from claude_cfg.history_key_setup import EncryptionChoice, HistoryKeySetup, PreparedKey
+from claude_cfg.history_key_setup import FolderEncryptionChoice, HistoryKeySetup, PreparedKey
 from claude_cfg.private_file import PRIVATE_DIR_MODE, make_private_dirs
 from claude_cfg.providers.local import LocalProvider
 from claude_cfg.snapshot_store import SnapshotStore
@@ -64,7 +64,7 @@ class HistoryFolderManager:
         self._deps = dependencies
 
     def use_folder(
-        self, raw_folder: str, choice: EncryptionChoice, replace_backend: bool = False
+        self, raw_folder: str, choice: FolderEncryptionChoice, replace_backend: bool = False
     ) -> FolderSwitchResult:
         """Keep this computer's history in its own subfolder of ``raw_folder``."""
         chosen = resolve_chosen_folder(raw_folder)
@@ -80,7 +80,7 @@ class HistoryFolderManager:
         encryption = encryption_section(prepared, self._reading_key(current, choice, report))
         return self._switch(current, folder_config(current, settings, encryption), report, prepared)
 
-    def use_default(self, choice: EncryptionChoice, replace_backend: bool = False) -> FolderSwitchResult:
+    def use_default(self, choice: FolderEncryptionChoice, replace_backend: bool = False) -> FolderSwitchResult:
         """Go back to the default local history folder in the tool's own folder."""
         current = self._deps.load_config()
         self._require_switchable(current, replace_backend)
@@ -103,7 +103,7 @@ class HistoryFolderManager:
             "on that backend are not copied and stay where they are. Nothing was changed."
         )
 
-    def _is_current_setup(self, current: dict, target: Path, choice: EncryptionChoice) -> bool:
+    def _is_current_setup(self, current: dict, target: Path, choice: FolderEncryptionChoice) -> bool:
         if not is_automatic_default(current) or local_history_path(current) != target:
             return False
         if not choice.encrypts:
@@ -137,7 +137,7 @@ class HistoryFolderManager:
 
     @staticmethod
     def _reading_key(
-        current: dict, choice: EncryptionChoice, report: Optional[CopyReport]
+        current: dict, choice: FolderEncryptionChoice, report: Optional[CopyReport]
     ) -> Optional[Path]:
         """Without encryption, keep naming the old key file while encrypted
         versions stay in the target, so they can still be read."""
