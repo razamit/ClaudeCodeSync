@@ -112,15 +112,41 @@ def resolve_chosen_folder(raw: str) -> Path:
             f"The tool's own folder ({tool_folder}) is inside {chosen}, so its key file and "
             "settings would be synced with the history. Choose a folder that does not contain it."
         )
-    _refuse_computer_history(chosen)
+    refuse_computer_history(chosen)
     return chosen
 
 
-def _refuse_computer_history(chosen: Path) -> None:
+def _is_computer_history(folder: Path) -> bool:
+    """Named like a computer id (in any letter case, as a disk that ignores
+    case keeps what was typed) and holding a history."""
+    return is_computer_id(folder.name.casefold()) and holds_history(folder)
+
+
+def _has_computer_sibling(folder: Path) -> bool:
+    """Whether another folder next to ``folder`` is a computer's history."""
+    try:
+        siblings = list(folder.parent.iterdir())
+    except OSError:
+        return False
+    own_name = folder.name.casefold()
+    return any(sibling.name.casefold() != own_name and _is_computer_history(sibling) for sibling in siblings)
+
+
+def is_computer_subfolder(folder: Path) -> bool:
+    """Whether ``folder`` is one computer's subfolder of a chosen folder: named
+    like a computer id and holding a history, or, before its first version,
+    next to another computer's history. A folder of the user's own that only
+    looks like an id (``backup-c0ffee``) and stands alone is not one."""
+    if not is_computer_id(folder.name.casefold()):
+        return False
+    return holds_history(folder) or _has_computer_sibling(folder)
+
+
+def refuse_computer_history(chosen: Path) -> None:
     """A computer's own subfolder is a history, not a folder to keep histories
     in: a new subfolder would be made inside it. A history at the top of a
     folder made by ``init`` is not named like a computer, so it passes."""
-    if is_computer_id(chosen.name) and holds_history(chosen):
+    if is_computer_subfolder(chosen):
         raise HistoryFolderError(
             f"{chosen} is the history of the computer {chosen.name}, not a folder to keep "
             f"histories in. You probably meant its parent folder, {chosen.parent}. Nothing was changed."

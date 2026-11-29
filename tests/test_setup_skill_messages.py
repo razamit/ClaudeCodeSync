@@ -35,6 +35,11 @@ FRAGMENT_SITUATIONS = {
     "Kept": (situations.preview_keeping_files_of_this_computer, 0),
 }
 
+# Fragments the skill also waits for after another command, and that situation.
+FRAGMENT_ALSO_AFTER = [
+    ("is the history of the computer", situations.computer_subfolder_scanned, 1),
+]
+
 
 @pytest.fixture(autouse=True)
 def wide_console(monkeypatch):
@@ -54,6 +59,14 @@ def test_every_fragment_the_skill_waits_for_has_a_situation_here():
 @pytest.mark.parametrize("fragment", sorted(FRAGMENT_SITUATIONS))
 def test_the_fragment_is_in_the_output_of_its_situation(world, fragment):
     situation, exit_code = FRAGMENT_SITUATIONS[fragment]
+    ran = situation(world)
+    assert ran.exit_code == exit_code, ran.output
+    assert fragment in ran.text, ran.output
+
+
+@pytest.mark.parametrize("fragment, situation, exit_code", FRAGMENT_ALSO_AFTER)
+def test_the_fragment_is_also_in_the_output_of_its_other_situation(world, fragment, situation, exit_code):
+    assert fragment in SetupSkillText().fragments()
     ran = situation(world)
     assert ran.exit_code == exit_code, ran.output
     assert fragment in ran.text, ran.output

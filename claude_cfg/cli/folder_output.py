@@ -12,7 +12,6 @@ from typing import List, Optional
 
 from claude_cfg.cli.output import console, format_timestamp, shown
 from claude_cfg.copied_settings_message import copied_settings_status_text
-from claude_cfg.history_copy import CopyReport
 from claude_cfg.history_folder_manager import FolderSwitchResult
 from claude_cfg.history_folder_status import SETUP_BACKEND, SETUP_FOLDER, FolderStatus
 from claude_cfg.history_scan import KIND_ROOT, FoundHistory, ScanResult
@@ -95,9 +94,12 @@ def print_scan(folder: Path, scanned: ScanResult) -> None:
     _print_skipped(scanned.skipped_folders)
 
 
-def _copy_lines(report: Optional[CopyReport], previous: Optional[Path], not_copied_from: Optional[Path]) -> List[str]:
-    if not_copied_from is not None:
-        return [f"The versions in {shown(not_copied_from)} were not copied. They stay in that folder, unchanged."]
+def _copy_lines(result: FolderSwitchResult) -> List[str]:
+    report, previous = result.copy, result.previous_history_path
+    if result.not_copied_from is not None:
+        return [f"The versions in {shown(result.not_copied_from)} were not copied. They stay in that folder, unchanged."]
+    if report is None and previous == result.history_path:
+        return ["Nothing was copied: the history stays in the same folder."]
     if report is None:
         return ["Nothing was copied: the versions on that backend stay where they are."]
     lines = [f"Copied {report.copied} version(s)." if report.copied else "There were no versions to copy."]
@@ -139,8 +141,7 @@ def print_switch_result(result: FolderSwitchResult, heading: str) -> None:
     if result.replaced_backend:
         console.print(f"  Replaced the backend set up with `claude-cfg init` (storage: {shown(result.replaced_backend)}).")
     if result.config_backup is not None:
-        console.print(f"  A copy of the old config is at {shown(result.config_backup)}. It holds the old backend's settings.")
-    copy_lines = _copy_lines(result.copy, result.previous_history_path, result.not_copied_from)
-    for line in copy_lines + _key_lines(result):
+        console.print(f"  A copy of the old config is at {shown(result.config_backup)}. It keeps the settings this switch replaced.")
+    for line in _copy_lines(result) + _key_lines(result):
         console.print(f"  {line}")
     console.print(f"  Automatic saving is {'on' if result.autosave_on else 'off'}.")

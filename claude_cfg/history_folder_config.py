@@ -19,9 +19,12 @@ from claude_cfg.config import (
     ENCRYPTION_KEY,
     KEY_FILE_SETTING,
     VERIFIER_KEY,
+    configured_key_file,
+    encryption_settings,
     is_automatic_default,
     is_autosave_enabled,
 )
+from claude_cfg.reading_keys import PASSPHRASE_SETTING
 from claude_cfg.history_folder import HISTORY_FOLDER_KEY, HistoryFolderSettings
 from claude_cfg.history_key_setup import PreparedKey
 from claude_cfg.passphrase_verifier import create_verifier
@@ -43,6 +46,18 @@ def encryption_section(prepared: PreparedKey, reading_settings: Optional[dict] =
         KEY_FILE_SETTING: str(prepared.key_file),
         VERIFIER_KEY: create_verifier(prepared.key_text),
     }
+
+
+def drops_a_key(current: dict, updated: dict, tool_key_path: Path) -> bool:
+    """Whether ``updated`` no longer holds a key ``current`` holds: a saved
+    passphrase, or a key file other than the tool's own (which stays on
+    disk and stays a reading key)."""
+    old_section, new_section = encryption_settings(current), encryption_settings(updated)
+    passphrase = old_section.get(PASSPHRASE_SETTING)
+    if passphrase and new_section.get(PASSPHRASE_SETTING) != passphrase:
+        return True
+    key_file = configured_key_file(current)
+    return key_file is not None and key_file != tool_key_path and configured_key_file(updated) != key_file
 
 
 def _autosave_section(current: dict) -> dict:

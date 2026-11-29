@@ -125,6 +125,42 @@ def test_another_computers_subfolder_is_refused_and_the_parent_is_named(tmp_path
     assert read_tree(other) == before and _local_path() == str(history_dir())
 
 
+def test_a_computers_subfolder_typed_in_other_letter_case_is_refused(tmp_path):
+    drive = _folder(tmp_path)
+    other = drive / "laptop-aaaaaa"
+    save_versions(other, tmp_path / "other-claude", ["one"])
+    _save(1, "first")
+    typed = drive / "LAPTOP-AAAAAA"
+    if not typed.exists():
+        pytest.skip("needs a disk that ignores letter case")
+    before = read_tree(other)
+    code, text = _run("folder", "use", typed, "--no-encrypt")
+    assert code == 1 and "is the history of the computer" in text and text.endswith("Nothing was changed.")
+    assert read_tree(other) == before and _local_path() == str(history_dir())
+
+
+def test_another_computers_subfolder_with_no_version_yet_is_refused(tmp_path):
+    drive = _folder(tmp_path)
+    save_versions(drive / "laptop-aaaaaa", tmp_path / "other-claude", ["one"])
+    not_saved_yet = drive / "desktop-bbbbbb"
+    not_saved_yet.mkdir()
+    _save(1, "first")
+    code, text = _run("folder", "use", not_saved_yet, "--no-encrypt")
+    assert code == 1
+    assert text == (
+        f"{not_saved_yet} is the history of the computer desktop-bbbbbb, not a folder to keep "
+        f"histories in. You probably meant its parent folder, {drive}. Nothing was changed."
+    )
+    assert list(not_saved_yet.iterdir()) == []
+
+
+def test_a_folder_of_the_users_own_that_looks_like_an_id_can_be_chosen(tmp_path):
+    mine = _folder(tmp_path, "backup-c0ffee")
+    _save(1, "first")
+    code, text = _run("folder", "use", mine, "--no-encrypt")
+    assert code == 0, text
+
+
 def test_a_history_made_by_init_at_the_top_of_a_folder_can_still_be_chosen(tmp_path):
     june = _folder(tmp_path, "June backups")
     save_versions(june, tmp_path / "june-claude", ["june"])
@@ -166,9 +202,24 @@ def test_a_copy_stopped_halfway_leaves_the_config_and_a_second_run_completes(tmp
     code, _ = _run("folder", "use", drive, "--no-encrypt")
     assert code == 1 and config_file().read_bytes() == cfg_before
     subfolder = drive / computer_id_file().read_text().strip()
-    assert len(list((subfolder / "snapshots").iterdir())) == 1
+    assert list(drive.iterdir()) == [], "the copy this run made is removed with its new subfolder"
     monkeypatch.setattr(history_copy.HistoryCopyManager, "_copy_one", real_copy_one)
     code, text = _run("folder", "use", drive, "--no-encrypt")
     assert code == 0, text
-    assert "Copied 2 version(s)." in text and "1 version(s) were already there" in text
+    assert "Copied 3 version(s)." in text
     assert _local_path() == str(subfolder)
+
+
+def test_a_truncated_encrypted_copy_already_in_the_target_is_called_damaged(tmp_path):
+    drive = _folder(tmp_path)
+    _save(1, "first")
+    assert _run("folder", "use", drive, "--encrypt")[0] == 0
+    assert _run("folder", "use-default")[0] == 0
+    copy = next((drive / computer_id_file().read_text().strip() / "snapshots").iterdir())
+    copy.write_bytes(copy.read_bytes()[:30])
+    code, text = _run("folder", "use", drive, "--encrypt")
+    assert code == 1
+    assert text == (
+        "Version 1 is already in the target, but that file is damaged or not the same as this "
+        "computer's version 1. Nothing was switched."
+    )

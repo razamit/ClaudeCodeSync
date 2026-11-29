@@ -11,6 +11,7 @@ from typer.testing import CliRunner
 from claude_cfg.cli import app, output
 from claude_cfg.history_key_file import read_key, write_new_key_file
 from claude_cfg.history_scan import HistoryScanManager
+from claude_cfg.machine_binding import build_machine_binding
 from claude_cfg.paths import computer_id_file, config_file
 from tests.folder_helpers import save_versions
 from tests.sync_helpers import read_tree
@@ -156,3 +157,22 @@ def test_an_unreadable_child_folder_does_not_end_the_scan(drive):
         os.chmod(locked, 0o700)
     assert result.exit_code == 0, result.output
     assert len(json.loads(result.output)["histories"]) == 3
+
+
+def test_scanning_one_computers_subfolder_names_its_parent(drive):
+    subfolder = drive / "laptop-aaaaaa"
+    result = runner.invoke(app, ["folder", "scan", str(subfolder), "--json"])
+    assert result.exit_code == 1
+    assert " ".join(result.output.split()) == (
+        f"{subfolder} is the history of the computer laptop-aaaaaa, not a folder to keep "
+        f"histories in. You probably meant its parent folder, {drive}. Nothing was changed."
+    )
+
+
+def test_on_a_copied_tool_folder_no_history_is_marked_as_this_computers(drive, fake_machine_identity):
+    computer_id_file().parent.mkdir(parents=True, exist_ok=True)
+    computer_id_file().write_text("laptop-aaaaaa\n")
+    build_machine_binding().keep_current()
+    fake_machine_identity.value = "another-machine"
+    document = json.loads(runner.invoke(app, ["folder", "scan", str(drive), "--json"]).output)
+    assert [h["computer_id"] for h in document["histories"] if h["this_computer"]] == []

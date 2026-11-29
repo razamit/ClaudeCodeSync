@@ -18,13 +18,14 @@ written.
 """
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Sequence
+from typing import Callable, Dict, List, Optional, Sequence
 
 from claude_cfg.damaged_snapshot import is_truncated_envelope, require_readable_zip
 from claude_cfg.encryption import SnapshotCipher, is_encrypted
 from claude_cfg.errors import ClaudeCfgError, HistoryCopyError
 from claude_cfg.providers.base import StorageProvider
-from claude_cfg.snapshot_index import SnapshotEntry, SnapshotIndexManager
+from claude_cfg.passphrase import PASSPHRASE_ENV_VAR
+from claude_cfg.snapshot_index import INDEX_KEY, SnapshotEntry, SnapshotIndexManager
 from claude_cfg.snapshot_keys import ENCRYPTED_EXTENSION, PLAIN_EXTENSION, ParsedSnapshotKey
 from claude_cfg.snapshot_store import SnapshotStore
 
@@ -42,6 +43,10 @@ REUSE_FOLDER_ADVICE = (
     " To save to a synced folder again, choose a different folder. The versions in this one "
     "stay readable with --from."
 )
+
+
+def _ignore_written(key: str) -> None:
+    """The default for a copy whose caller does not track what it wrote."""
 
 
 @dataclass
@@ -66,6 +71,9 @@ class HistoryCopyManager:
     ``target_cipher`` encrypts the copies; None stores them plain.
     ``existing_readers`` are the keys this computer has, tried in order on
     an encrypted version already in a target that has no ``target_cipher``.
+    ``written`` is told the key of each file the copy writes into the target
+    that was not there before (each version file and a new ``index.json``),
+    as soon as it is written, so a switch that fails can remove exactly those.
     """
 
     def __init__(
@@ -74,12 +82,14 @@ class HistoryCopyManager:
         target: StorageProvider,
         target_cipher: Optional[SnapshotCipher],
         existing_readers: Sequence[SnapshotCipher] = (),
+        written: Callable[[str], None] = _ignore_written,
     ) -> None:
         self._source = source
         self._target = target
         self._cipher = target_cipher
         self._readers = list(existing_readers)
         self._target_index = SnapshotIndexManager(target)
+        self._written = written
 
     def copy_all(self) -> CopyReport:
         entries = self._source.list_entries()
@@ -154,11 +164,7 @@ class HistoryCopyManager:
             if report.reader_index is None:
                 report.reader_index = index
             return readable
-        raise HistoryCopyError(
-            f"Version {snapshot_id} is already in the target, encrypted, and no key on this "
-            "computer opens it. To keep it readable, give a copy of its key file with "
-            "--key-file. Nothing was switched."
-        )
+        raise HistoryCopyError(no_key_opens_message(snapshot_id))
 
     def _read_source(self, entry: SnapshotEntry) -> bytes:
         """This computer's version as a plain zip, checked to be whole."""
@@ -180,6 +186,7 @@ class HistoryCopyManager:
             raise HistoryCopyError(f"{key} already exists in the target. Nothing was switched.")
         payload = self._cipher.encrypt(zip_bytes) if encrypted else zip_bytes
         self._target.upload(key, payload)
+        self._written(key)
         self._verify(entry.snapshot_id, key, zip_bytes)
         return SnapshotEntry(
             snapshot_id=entry.snapshot_id, timestamp=entry.timestamp, key=key,
@@ -204,9 +211,22 @@ class HistoryCopyManager:
     def _update_index(self, copied: List[SnapshotEntry]) -> None:
         """Record the copies' messages in the target's cache. Never fails the copy."""
         try:
+            index_is_new = not self._target.exists(INDEX_KEY)
             self._target_index.save_cache(self._target_index.load_entries(known_entries=copied))
+            if index_is_new:
+                self._written(INDEX_KEY)
         except Exception:  # noqa: BLE001 - the cache is only a cache
             pass
+
+
+def no_key_opens_message(snapshot_id: int) -> str:
+    """An encrypted version in the target that nothing on this computer opens."""
+    return (
+        f"Version {snapshot_id} is already in the target, encrypted, and no key on this computer "
+        "opens it. It needs the key file or the passphrase it was saved with: give a copy of the "
+        f"key file with --key-file, or set {PASSPHRASE_ENV_VAR} to the passphrase and run this "
+        "again. Nothing was switched."
+    )
 
 
 def _not_the_same_message(snapshot_id: int) -> str:

@@ -16,7 +16,7 @@ from claude_cfg.computer_id import ComputerIdStore
 from claude_cfg.config_backup import ConfigFileBackup
 from claude_cfg.default_history import build_default_config, load_or_create_config
 from claude_cfg.exclusive_lock import ExclusiveFileLock
-from claude_cfg.history_folder import resolve_existing_folder
+from claude_cfg.history_folder import refuse_computer_history, resolve_existing_folder
 from claude_cfg.history_folder_manager import HistoryFolderDependencies, HistoryFolderManager
 from claude_cfg.history_folder_status import read_folder_status
 from claude_cfg.history_key_setup import FolderEncryptionChoice, HistoryKeySetup
@@ -111,6 +111,14 @@ def folder_show(as_json: bool = JSON_OPTION) -> None:
         print_folder_status(status)
 
 
+def _this_computer_id() -> Optional[str]:
+    """This computer's id for marking its history, or None when the tool
+    folder was copied here: the id then names the other computer's subfolder."""
+    if build_machine_binding().copied_here():
+        return None
+    return ComputerIdStore(computer_id_file()).load()
+
+
 @folder_app.command("scan")
 def folder_scan(
     folder: str = typer.Argument(..., help="The folder to look in, such as your Google Drive backup folder."),
@@ -119,7 +127,8 @@ def folder_scan(
     """List the histories in a folder, one per computer. Changes nothing and creates nothing."""
     with reported_errors():
         resolved = resolve_existing_folder(folder)
-        scanned = HistoryScanManager(ComputerIdStore(computer_id_file()).load()).scan(resolved)
+        refuse_computer_history(resolved)
+        scanned = HistoryScanManager(_this_computer_id()).scan(resolved)
     if as_json:
         print_json({
             "folder": str(resolved),

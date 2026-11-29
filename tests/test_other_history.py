@@ -218,3 +218,39 @@ def test_damaged_version_in_another_history(laptop):
     result = _invoke("restore", "--dry-run", "--from", folder, "--key-file", key_file)
     assert result.exit_code == 1
     assert "not fully downloaded" in " ".join(result.output.split())
+
+
+@pytest.mark.parametrize("damage", [b"", b"CCFGENC2\x01"])
+def test_history_with_a_key_file_lists_past_a_newest_version_not_downloaded(laptop, tmp_path, damage):
+    folder, key_file = laptop
+    sorted((folder / "snapshots").iterdir())[-1].write_bytes(damage)
+    result = _invoke("history", "--from", folder, "--key-file", key_file)
+    assert result.exit_code == 0, result.output
+    assert "one" in result.output and "two" in result.output
+    wrong = tmp_path / "wrong.key"
+    write_new_key_file(wrong)
+    refused = _invoke("history", "--from", folder, "--key-file", wrong)
+    assert refused.exit_code == 1
+    assert " ".join(refused.output.split()) == wrong_key_file_message(2)
+
+
+def test_history_with_a_key_file_lists_when_no_encrypted_version_is_whole(laptop):
+    folder, key_file = laptop
+    for version_file in (folder / "snapshots").iterdir():
+        version_file.write_bytes(b"")
+    result = _invoke("history", "--from", folder, "--key-file", key_file)
+    assert result.exit_code == 0, result.output
+    assert "three" in result.output
+
+
+def test_encrypted_versions_renamed_to_look_plain_still_refuse_a_planted_one(laptop, tmp_path):
+    folder, _ = laptop
+    for version_file in list((folder / "snapshots").iterdir()):
+        version_file.rename(version_file.with_name(version_file.name.removesuffix(".enc")))
+    (folder / "index.json").unlink(missing_ok=True)
+    _plant_plain_version(folder, tmp_path)
+    _own_settings()
+    result = _invoke("restore", "--dry-run", "--from", folder)
+    assert result.exit_code == 1
+    assert "is not encrypted although other versions there are" in " ".join(result.output.split())
+    assert json.loads((claude_dir() / "settings.json").read_text()) == {"mine": True}

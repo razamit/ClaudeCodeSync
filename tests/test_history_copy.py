@@ -143,5 +143,20 @@ def test_an_encrypted_version_no_key_opens_stops_the_copy(tmp_path):
     HistoryCopyManager(_store(tmp_path / "old"), _target(tmp_path / "new"), cipher).copy_all()
     with pytest.raises(HistoryCopyError) as raised:
         HistoryCopyManager(_store(tmp_path / "old"), _target(tmp_path / "new"), None).copy_all()
-    assert str(raised.value).endswith("no key on this computer opens it. To keep it readable, give a "
-                                      "copy of its key file with --key-file. Nothing was switched.")
+    assert str(raised.value).endswith(
+        "no key on this computer opens it. It needs the key file or the passphrase it was saved "
+        "with: give a copy of the key file with --key-file, or set CLAUDE_CFG_PASSPHRASE to the "
+        "passphrase and run this again. Nothing was switched."
+    )
+
+
+def test_the_copy_reports_each_file_it_wrote_and_nothing_else(tmp_path):
+    save_versions(tmp_path / "old", tmp_path / "src", ["one", "two"])
+    HistoryCopyManager(_store(tmp_path / "old"), _target(tmp_path / "new"), None).copy_all()
+    save_versions(tmp_path / "old", tmp_path / "src", ["three"])
+    written = []
+    HistoryCopyManager(_store(tmp_path / "old"), _target(tmp_path / "new"), None, written=written.append).copy_all()
+    assert [key.split("_")[0] for key in written] == ["snapshots/003"]
+    fresh = []
+    HistoryCopyManager(_store(tmp_path / "old"), _target(tmp_path / "fresh"), None, written=fresh.append).copy_all()
+    assert [key.split("_")[0] for key in fresh] == ["snapshots/001", "snapshots/002", "snapshots/003", "index.json"]

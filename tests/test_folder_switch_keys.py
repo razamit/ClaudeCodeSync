@@ -74,7 +74,7 @@ def test_replacing_a_backend_keeps_a_copy_of_the_old_config(tmp_path):
     assert code == 0, text
     copy = config_dir() / "config.before-history-folder.json"
     assert copy.read_bytes() == old_config
-    assert f"A copy of the old config is at {copy}. It holds the old backend's settings." in text
+    assert f"A copy of the old config is at {copy}. It keeps the settings this switch replaced." in text
     assert read_tree(june) == backend_before
     if sys.platform != "win32":
         assert stat.S_IMODE(os.stat(copy).st_mode) == 0o600
@@ -105,6 +105,45 @@ def test_going_back_to_a_folder_left_encrypted_keeps_the_key_that_opens_it(tmp_p
     code, text = _run("restore", "--point", "1")
     assert code == 0, text
     assert json.loads((claude_dir() / "settings.json").read_text()) == {"v": 1}
+
+
+def test_turning_encryption_off_in_a_chosen_folder_keeps_the_configured_key_file(tmp_path):
+    drive = _folder(tmp_path)
+    _save(1, "first")
+    assert _run("folder", "use", drive, "--encrypt")[0] == 0
+    code, text = _run("folder", "use", drive, "--no-encrypt")
+    assert code == 0, text
+    assert _encryption() == {"enabled": False, "key_file": str(history_key_file())}
+    _save(2, "second")
+    code, text = _run("restore", "--point", "1")
+    assert code == 0, text
+    assert json.loads((claude_dir() / "settings.json").read_text()) == {"v": 1}
+
+
+def test_turning_encryption_off_keeps_a_configured_key_file_other_than_the_tools(tmp_path):
+    other_key = tmp_path / "keys" / "other.key"
+    other_key.parent.mkdir()
+    write_new_key_file(other_key)
+    cfg = load_or_create_config()
+    cfg["encryption"] = {"enabled": True, "key_file": str(other_key)}
+    cfg_mod.save(cfg)
+    _save(1, "first")
+    code, text = _run("folder", "use-default", "--no-encrypt")
+    assert code == 0, text
+    assert _encryption() == {"enabled": False, "key_file": str(other_key)}
+    assert not history_key_file().exists()
+    assert _run("restore", "--point", "1", "--dry-run")[0] == 0
+
+
+@POSIX_ONLY
+def test_installing_a_key_copy_already_in_place_makes_it_owner_only(tmp_path):
+    given = tmp_path / "copy.key"
+    write_new_key_file(given)
+    history_key_file().parent.mkdir(parents=True, exist_ok=True)
+    history_key_file().write_bytes(given.read_bytes())
+    os.chmod(history_key_file(), 0o644)
+    key_mod.install_key_copy(given, history_key_file())
+    assert stat.S_IMODE(os.stat(history_key_file()).st_mode) == 0o600
 
 
 def test_turning_encryption_off_on_the_default_folder_keeps_the_passphrase():

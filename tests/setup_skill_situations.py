@@ -75,6 +75,12 @@ def computer_subfolder_given(world: SetupWorld) -> Ran:
     return world.run("folder", "use", subfolder, "--encrypt")
 
 
+def computer_subfolder_scanned(world: SetupWorld) -> Ran:
+    """Step 3 scans the path the user gave, which is one computer's subfolder."""
+    subfolder, _ = computer_a_on_drive(world)
+    return world.run("folder", "scan", subfolder, "--json")
+
+
 def switch_while_busy(world: SetupWorld) -> Ran:
     world.use("a")
     world.save("a-1", "first")

@@ -25,9 +25,11 @@ Before anything changes, the skill shows what it will do and waits for your yes.
 
 - **Each computer gets its own subfolder**, named after the computer with a random suffix, such as `Backups/macbook-pro-3f9c1a/`. The versions saved so far are copied there, and the old history stays where it was.
 - **This is backup and restore, not sync.** Computers do not follow each other. A change on your laptop is saved in the laptop's subfolder and reaches another computer only when you restore it there. No computer writes into another computer's subfolder.
-- **Automatic saving keeps its setting.** If it was on, it stays on; if you had turned it off, it stays off and nothing is saved to the folder until you turn it on again. The last line of the output says which. Replacing a backend set up with `claude-cfg init` turns it on, and keeps a copy of the old config beside the new one.
+- **Automatic saving keeps its setting.** If it was on, it stays on; if you had turned it off, it stays off and nothing is saved to the folder until you turn it on again. The last line of the output says which. Replacing a backend set up with `claude-cfg init` turns it on.
+- **A copy of the old config is kept** beside the new one whenever the new config drops something the old one held: a replaced backend's settings, a saved passphrase, or a key file other than the tool's own. The tool reads a passphrase back from that copy when it later needs it to open versions left behind, such as on the way back to the default folder.
+- **A switch that fails changes nothing.** What it wrote is removed again: the version files it copied, a key file or computer id it made, and this computer's new subfolder once it is empty. Files that were already there, or that the sync app adds meanwhile, are left alone.
 
-If you give the path of one computer's subfolder instead of the folder that holds them, nothing changes and the message names the parent folder you probably meant.
+If you give the path of one computer's subfolder instead of the folder that holds them, to the skill or to `folder scan`, nothing changes and the message names the parent folder you probably meant. That includes a subfolder of another computer that has not saved a version yet.
 
 **How this differs from `claude-cfg init`.** `init` sets up one history on a backend that several computers share, and leaves automatic saving off, because every computer saves into the same place. `setup` gives each computer its own history in a folder. Use `init` to keep machines in sync; use `setup` for a backup to restore from.
 
