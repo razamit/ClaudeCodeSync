@@ -46,7 +46,14 @@ Honest limits. The run is marked failed: macos-latest 3.10 and 3.11 were
 cancelled by GitHub twice (first run and a rerun of only those two) with
 "The job was not acquired by Runner of type hosted even after multiple
 attempts", so those two have not run on `a0e6da5`. Both passed on `89d86f3`,
-which differs only in the three test files. Green on Windows means the tests
+which differs only in the three test files. [Update, 2026-12-01, later the
+same day: run 46675822795 on `97e799c`, the commit of this entry, docs only
+on top of `a0e6da5`: 13 of 15 green, macos-latest 3.10 and 3.12 among them.
+macos-latest 3.11 and 3.13 were cancelled for lack of a runner in the run
+and in two reruns of those jobs. So 3.13 last passed on `a0e6da5`, and 3.11
+has not run since `89d86f3`. No job has failed a test since `a0e6da5`. PR 8
+still needs one run that is green on all 15 before the merge.] Green on
+Windows means the tests
 pass there, most of them against faked rules; 117 tests are skipped on
 Windows, and nobody has used the tool or the plugin on a Windows machine.
 Two of the new test names are only reasoned to be holdable on Windows; CI
