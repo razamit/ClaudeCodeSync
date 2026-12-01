@@ -228,9 +228,10 @@ class UndoManager:
         A file whose bytes differ only in values Claude Code rewrites by
         itself (a marketplace's ``lastUpdated`` after a restart) counts as
         unchanged when the backup recorded its stable-values hash. Older
-        backups have none, so only the bytes decide there. When an earlier
-        undo of this ``record`` could not finish, a file it already put back
-        or removed is as it was before the pull, which is not a change.
+        backups have none, so only the bytes decide there. With a ``record``,
+        a file already as it was before the pull is not a change: one an
+        earlier undo that could not finish put back or removed, or one a
+        pull that stopped part way never reached.
         """
         changed = [
             relative_path
@@ -240,7 +241,7 @@ class UndoManager:
             and not self._only_volatile_values_changed(manifest, relative_path)
         ]
         changed += [p for p in manifest.deleted if (self._target_dir / p).exists()]
-        if record is not None and manifest.files_not_put_back is not None:
+        if record is not None:
             changed = [
                 p for p in changed if not self._files.is_back_as_before(record, manifest, p)
             ]

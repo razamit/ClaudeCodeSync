@@ -9,9 +9,12 @@ named in the result.
 When a saved copy could not be written, the backup is the only place the
 earlier content exists, so the backup is not marked undone and a later undo
 tries again (:attr:`claude_cfg.backup_manager.BackupManifest.files_not_put_back`).
-That retry sees files the first run already put back or removed as already
-in their earlier state (:meth:`UndoFileReverter.is_back_as_before`), not as
-edits made after the pull.
+
+A file already in its earlier state (:meth:`UndoFileReverter.is_back_as_before`)
+is never written again and never counts as an edit made after the pull.
+That covers a retry, which finds the files the first run put back or
+removed, and a pull that stopped part way (a failed write, Ctrl-C, a kill),
+whose backup still lists every planned write and delete as done.
 """
 
 import shutil
@@ -53,15 +56,14 @@ class UndoFileReverter:
         )
 
     def put_back(self, record: BackupRecord, manifest: BackupManifest, result) -> None:
-        """Write back every saved copy. On a retry (``files_not_put_back`` is
-        set) a file already back as before is left alone."""
+        """Write back every saved copy. A file already back as before is
+        left alone."""
         base = self._target_dir.resolve()
-        retrying = manifest.files_not_put_back is not None
         for relative_path in manifest.overwritten + manifest.deleted:
             saved = record.files_dir / relative_path
             if not saved.is_file():
                 continue
-            if retrying and self.is_back_as_before(record, manifest, relative_path):
+            if self.is_back_as_before(record, manifest, relative_path):
                 continue
             try:
                 write_inside(self._target_dir, base, relative_path, saved.read_bytes())
