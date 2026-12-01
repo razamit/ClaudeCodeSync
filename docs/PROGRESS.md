@@ -6,6 +6,59 @@ files touched, cross-refs to decisions and tickets. Never rewrite old entries.
 
 ---
 
+**2026-12-01: First CI run of the setup feature: eight tests failed on Windows, all eight were tests that did not hold there, fixed with no product change; 13 of 15 jobs green, two macOS jobs never got a runner (tests only + one ticket, no spend beyond tokens). 🟡 PARTIAL**
+Follows the entry below. The owner asked for the logs to be committed and the
+branch pushed (`89d86f3`). CI run 46664079697 on it: Linux and macOS green
+on every Python version that ran, Python 3.9 included; all five Windows jobs
+red with the same eight tests (`8 failed, 1317 passed, 115 skipped in
+78.81s` on 3.12). An implementer (Opus 5.5) read the log and the code and
+found no product defect in any of them. (1) Six tests in
+`tests/test_installer_back_off.py` fed the POSIX exit codes `-9`, `-15`,
+`-1`, `-2`; on Windows `was_interrupted` in
+`scripts/config_history_process.py` counts only the Ctrl+C code
+`0xC000013A` as interrupted, by design since `c9eb5a3`, so Windows rightly
+treated them as ordinary failures. The tests now pin the rules they mean
+through two fixtures (`posix_exit_codes`, `windows_exit_codes`), three are
+run under both, and two new ones cover Ctrl+C on Windows and a negative code
+under the Windows rules. Checked by making the product default to Windows
+for one run: the old tests failed with exactly the CI set, the new file
+passed 31 of 31; the product file was put back unchanged. (2)
+`tests/test_history_scan.py` made a folder with ESC and a newline in its
+name, which Windows cannot hold (`WinError 123`); that case is skipped on
+Windows with a reason and a second name Windows can hold (U+009B, U+2028,
+U+202E) runs everywhere. (3) `tests/test_snapshot_text_cleaning.py` built a
+version with a control character in a member name, which Windows now refuses
+on opening (`7136981`, `1ffcba0`), so the test never reached the printing
+code. The refusal message was read and is already clean (`repr` of the name,
+then `print_error`), and the CI log showed it on one line. That case is
+skipped on Windows; a name Windows can hold runs everywhere; a new test
+fakes the Windows rules and checks the refusal is one clean line; U+2028 and
+U+009B joined the hidden set the cleaning tests check, and switching off the
+line-separator rule made the new variant fail as it should. Commit `a0e6da5`,
+three test files, 148 insertions, 32 deletions. Proof: locally `1462 passed
+in 117.42s` (planner's run; `1452` before). CI run 46668889176 on `a0e6da5`:
+windows-latest 3.9 to 3.13 all green (`1333 passed, 117 skipped in 113.27s`
+on 3.9), ubuntu 3.9 to 3.13 all green (`1459 passed, 3 skipped in 91.92s` on
+3.9), macos-15-intel 3.9 `1462 passed in 122.48s`, macos-latest 3.12 and
+3.13 green. This is the first time the setup feature's code and tests ran on
+Windows and on Python 3.9.
+Honest limits. The run is marked failed: macos-latest 3.10 and 3.11 were
+cancelled by GitHub twice (first run and a rerun of only those two) with
+"The job was not acquired by Runner of type hosted even after multiple
+attempts", so those two have not run on `a0e6da5`. Both passed on `89d86f3`,
+which differs only in the three test files. Green on Windows means the tests
+pass there, most of them against faked rules; 117 tests are skipped on
+Windows, and nobody has used the tool or the plugin on a Windows machine.
+Two of the new test names are only reasoned to be holdable on Windows; CI
+passing there is the evidence. Opened:
+`on-windows-a-start-hook-ended-by-task-manager-counts-as-a-broken-environment-because-only-ctrl-c-counts-as-interrupted.md`
+(72 files in `docs/tickets/`). Still to do, unchanged from the entry below:
+the owner's live run of `/config-history:setup` and the restore test, then
+the 0.3.0 cut, PR 8, the tag. No changelog bullet: nothing a user sees
+changed. Files: `tests/test_installer_back_off.py`,
+`tests/test_history_scan.py`, `tests/test_snapshot_text_cleaning.py`, this
+file and the ticket.
+
 **2026-12-01: Last fix round landed, its check done and one more fix made, the setup feature fast-forwarded onto `feat/hardening-and-coverage`, logs brought up to date (code + tests + docs, no spend beyond tokens). 🟡 PARTIAL [unreleased]**
 Follows the entry below, from its handoff. Round 3 restore side (`ee37323`)
 was cherry-picked onto the integration branch as `1ffcba0` with no conflict
