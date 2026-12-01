@@ -52,7 +52,10 @@ on top of `a0e6da5`: 13 of 15 green, macos-latest 3.10 and 3.12 among them.
 macos-latest 3.11 and 3.13 were cancelled for lack of a runner in the run
 and in two reruns of those jobs. So 3.13 last passed on `a0e6da5`, and 3.11
 has not run since `89d86f3`. No job has failed a test since `a0e6da5`. PR 8
-still needs one run that is green on all 15 before the merge.] Green on
+still needs one run that is green on all 15 before the merge.] [Update,
+2026-12-01, last: run 46682052064 on `c8111a3` (the note above, docs only
+on top of `a0e6da5`) is green on all 15 jobs, macos-latest 3.11 and 3.13
+included. That is the full green run PR 8 needed.] Green on
 Windows means the tests
 pass there, most of them against faked rules; 117 tests are skipped on
 Windows, and nobody has used the tool or the plugin on a Windows machine.
