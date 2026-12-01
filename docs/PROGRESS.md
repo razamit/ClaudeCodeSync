@@ -6,6 +6,277 @@ files touched, cross-refs to decisions and tickets. Never rewrite old entries.
 
 ---
 
+**2026-12-01: Last fix round landed, its check done and one more fix made, the setup feature fast-forwarded onto `feat/hardening-and-coverage`, logs brought up to date (code + tests + docs, no spend beyond tokens). 🟡 PARTIAL [unreleased]**
+Follows the entry below, from its handoff. Round 3 restore side (`ee37323`)
+was cherry-picked onto the integration branch as `1ffcba0` with no conflict
+(README merged by itself and stayed at 554 lines): `1447 passed in 111.23s`.
+One focused check of that commit by a reviewer (Fable 5.2, read-only, a
+scratch export, macOS, Python 3.12.10), limited to the HIGH finding it
+answers (U1) and to U2. What it verified, by tests it wrote through the fake
+home: after a restore that finishes with refused and failed deletes mixed in
+(two gate refusals, one delete failing in a read-only folder, three real
+deletes, one overwrite, one create) the backup's deleted list equalled the
+files really gone, and plain `undo` gave back a byte-identical folder with no
+`--force`; planner, writer and undo use the one gate in
+`claude_cfg/delete_gate.py`; no write or delete landed outside the Claude
+folder in any variant (`..` forms, absolute paths, symlinked roots and
+parents, other-case spellings on a case-insensitive disk, `~/.claude` itself
+a symlink, a symlink made between the plan and the apply). What it found:
+one MEDIUM, reproduced: a restore that stops part way (a write that fails,
+or Ctrl-C between two deletes) leaves a backup listing everything planned as
+done, so plain `undo` named four untouched files as changed and refused, and
+`undo --force` overwrote a real edit made after the stop. By the stopping
+rule it was fixed: an implementer (Opus 5.5) wrote five tests that failed
+(`5 failed in 0.08s`: `UndoConflictError` twice, wrong conflict lists three
+times), then made a file that is already as it was before the restore never
+a conflict and never rewritten, on a first undo as well as a retry (two
+conditions, `claude_cfg/undo_manager.py` and `claude_cfg/undo_files.py`), and
+made SECURITY.md and README.md say so and state the one case where undo
+still stops (decision row 33). The planner read the diff and reran the
+suite: `1452 passed in 112.39s`, README 554 lines. Four LOW findings, all
+reproduced, went to tickets, not fixes:
+`undo-can-write-through-a-symlink-that-now-sits-at-a-path-the-restore-deleted-onto-another-file-in-the-claude-folder.md`,
+`a-failed-backup-copy-leaves-a-folder-without-a-manifest-that-is-read-as-an-old-version-backup-and-blocks-undo.md`,
+`a-tracked-root-that-is-a-symlink-inside-the-claude-folder-lets-exact-restore-delete-files-under-the-alias-name.md`
+(new), and an update with five reproduced variants to
+`undo-still-stops-half-way-when-putting-a-saved-file-back-is-refused-as-unsafe.md`.
+The owner answered three questions: fast-forward and rebuild the plugin
+environment, yes; a folder switch keeps the automatic saving setting (row
+31, refines row 23); row 29 confirmed as written (row 32). Then
+`git merge --ff-only worktree-agent-a811d4513149bf0be` on
+`feat/hardening-and-coverage`: HEAD `176cc75`, 17 commits ahead of the pushed
+`71755b6`, and
+`~/.claude/plugins/data/config-history-config-history/install-marker.json`
+removed so the plugin environment is rebuilt at the next session start.
+Logs: a last ticket batch (Sonnet 5.5): seven new tickets, further redirect
+forms added to
+`a-path-inside-an-echoed-string-in-a-settings-file-is-read-as-an-output-target-and-not-followed.md`,
+and `last-fix-passes-not-independently-reviewed.md` closed; 71 files in
+`docs/tickets/`. The changelog draft applied to `## [Unreleased]` (Sonnet
+5.5, medium): 11 Added, 4 Changed, 3 Fixed, 2 Security, 12 existing bullets
+corrected, plus one Fixed bullet for `176cc75`. The entry below written
+(Sonnet 5.5) and read by the planner.
+`a-restore-that-cannot-write-one-file-stops-half-way-and-the-backup-still-lists-the-files-it-never-wrote.md`
+goes from MEDIUM to LOW: its main symptom is what `176cc75` fixes, and the
+manifest and MCP record of a stopped restore stay open there.
+Honest limits, which is why this is partial. `176cc75` itself had no
+independent review: the reviewer tried the same two-line change in a scratch
+copy (`1447 passed, 1 skipped` there) and the planner read the diff, nothing
+more. Nothing was run on Windows; the reviewer read the Windows parts of
+`1ffcba0` and could not confirm real Windows behaviour. The branch is not
+pushed, so CI has not run on any of the 17 commits and Python 3.9 has not
+run on them. The rebuilt plugin environment has not been seen to start. The
+owner has not yet run `/config-history:setup` live, and the interactive
+restore test from 2026-11-29 is unfinished (its test line is still at the
+end of `~/.claude/CLAUDE.md`). The docs below are not committed. Not
+started: the 0.3.0 cut, the merge of PR 8, the tag, the switch of the
+owner's install to GitHub, Dependabot PRs 6 and 7. Finished agent worktrees
+under `.claude/worktrees/` are still there.
+Files: on the branch since `1ffcba0`, `claude_cfg/undo_files.py`,
+`claude_cfg/undo_manager.py`, `tests/test_undo_after_stopped_restore.py`
+(new), README.md, SECURITY.md (5 files, 153 insertions, 13 deletions).
+Uncommitted in the main checkout: `CHANGELOG.md`, `docs/DECISIONS.md` (rows
+22 to 33), `docs/PROGRESS.md` (this entry and the two below),
+`docs/tickets/last-fix-passes-not-independently-reviewed.md`, and 55 new
+files in `docs/tickets/`. Decision rows 31 to 33. Release line unchanged:
+carriers at 0.3.0, latest tag `v0.2.0`.
+
+**2026-11-30: The `/config-history:setup` feature (choose the history folder, set up a new computer from one), the independent review of the setup feature and its fixes (three reviews), three fix rounds and the checks between them (code + skill + docs + tests, no spend beyond tokens). 🟡 PARTIAL [unreleased]**
+Follows the entry below. Decision rows 23 and 24 asked for a guided setup:
+each computer saves its own history in `<folder>/<computer id>/` of a folder
+the owner picks (a Google Drive folder, for backup), and a new computer
+restores from another one's history there. Built in order: the command line
+core (`b0da3d4`, `26f6242`: `folder show`, `folder scan`, `folder use`,
+`folder use-default`, a generated key file, `--from` and `--key-file` on
+`history`, `diff` and `restore`, a stable computer id), then the skill
+(`842dbdb`: `skills/setup/SKILL.md`, which pre-approves only `folder show`,
+confirms before every write and offers "Cancel, change nothing" on every
+question) with `folder use-default --no-copy`. Their trailers name Fable 5.2,
+though the entry below named an Opus 5.5 implementer for the core.
+Reviews, all by reviewers (Fable 5.2, read-only, scratch folders): the earlier
+fix commit `8a60a38`, the history folder code, and the skill with its docs.
+What they showed, as the decision rows record it. Reproduced: restoring a
+version from a computer that tracks `notes/`, `keybindings.json` and
+`themes/` onto one that tracks only `settings.json` left all three untouched
+with a reason that was untrue, which is the new-computer case itself, and
+`restore --from` skipped the restore policy altogether (row 27); a hook that
+sources `hooks/.env` and appends to a log under `hooks/` put both into every
+version (row 27); a copy of the tool folder (Migration Assistant, a disk
+clone) made two computers save into one subfolder with interleaved version
+numbers and retention pruning across both (row 29). Reproduced by the check
+of the first fix round: a half-filled subfolder blocked every retry with
+`--encrypt`; `folder use` dropped a saved
+passphrase, the only thing that opened the versions left behind; and
+`restore --exact` deleted files in a marketplace clone and under `debug/`
+through a symlinked folder while holding back the write to the same place
+(older than this work) (row 30). Row 28 records that one plain file added to
+a shared history made `folder scan` call it not encrypted and `restore
+--from` then wrote its `settings.json` with no warning. Read only, not run:
+Windows alternate data stream names such as `history.jsonl::$DATA` passed
+every name rule (row 30, item 6).
+Fix rounds (implementers Opus 5.5, separate worktrees, combined by
+cherry-pick, a failing test first; each brief named the commit to reset to,
+because the worktree tool branches from `main`). Round 1 (the first three
+reviews): `d19698b` copied tool folder guard and machine fingerprint
+(`machine_identity.py`, `machine_binding.py`); `ae0cc60` fourteen folder
+fixes (`--from` applies the restore policy, a switch keeps what opens
+versions, a damaged source version stops it, an unwritable folder gives one
+line); `c9eb5a3` restore member policy, undo, delete gate, references and
+installer signals (only SIGKILL, SIGTERM, SIGINT, SIGHUP count as an
+interrupted start hook); `b58ba24` an import the merge dropped; `c2e53a5` the
+skill and docs made true to the code, with tests that take every command,
+flag, JSON key and message from the skill's text and run it against the real
+CLI in a scratch world (`tests/test_setup_skill_commands.py`,
+`test_setup_skill_messages.py`). The detail moved from the README to the new
+`HISTORY-FOLDER.md`; README is 554 lines. The trailer of that commit names
+Opus 5.5 though the rewrite was planned as Sonnet 5.5 work; the trailer is
+followed. Fix check by two
+reviewers (Fable 5.2), then round 2: `7136981` restore side (redirects in
+prose, an undo that cannot finish, Windows `:` and device names, deletes
+through symlinks) and `8d676c0` folder side (a failed switch removes exactly
+what it wrote with `rmdir`, never a recursive delete; a copy of the old
+config is kept before a passphrase is dropped; `--from` reading). Final check
+by two reviewers (Fable 5.2), then round 3 folder side `6489c51` (leftovers
+and the key file of a failed first switch, every old config copy read for
+keys, `folder scan` gives a `parent_hint`). Round 3 restore side, `ee37323`,
+answers the one HIGH finding of the final check (U1: a delete that
+`restore --exact` refused or failed stayed in the backup, so undo reported
+false conflicts, `undo --force` could write through a symlink onto
+`debug/latest`, or undo could never finish) with `claude_cfg/delete_gate.py`
+and `BackupManager.keep_only_done_deletes`; it was finished on its own branch
+this day and was not on the integration branch when the session ended. It
+was cherry-picked on 2026-12-01 as `1ffcba0`; that step, its final check and
+the merge are in the next entry. Stopping rule agreed with the owner: medium
+or higher gets fixed, low gets a ticket, no further full review rounds.
+Proof: on the integration branch at `6489c51`, `1405 passed in 102.45s`
+(the entry below ended at `750 passed in 20.49s`). On the side branch at
+`ee37323` (base `8d676c0`), `1417 passed`. No source records how many tests
+fail when a fix is switched off, so no such count is quoted.
+Honest limits, which is why this is partial. Nothing was run on Windows: the
+Windows name rules and the machine identifier read (`MachineGuid`) are
+exercised only by tests that fake the platform. The setup
+skill was never run live in a real Claude Code session by the owner; its
+commands are run by tests (`tests/test_setup_skill_*.py`) against a fake
+home. The owner's interactive restore test from the entry below is still
+unfinished. At the end of the session the work was on the integration branch
+`worktree-agent-a811d4513149bf0be` only: not on `feat/hardening-and-coverage`,
+not pushed, CI not run on it, Python 3.9 not run locally on the new code.
+Decision rows 27 to 30 were made by Claude and reported to the owner, who
+had not answered them. Findings left unfixed on purpose are tickets, not
+fixes: the MEDIUM ones are
+`a-restore-that-cannot-write-one-file-stops-half-way-and-the-backup-still-lists-the-files-it-never-wrote.md`
+(the backup of a restore that cannot write a file still lists files it never
+wrote, so plain `undo` needs `--force`),
+`a-version-holding-one-name-windows-cannot-hold-is-refused-as-a-whole-on-windows.md`,
+`going-back-to-a-chosen-folder-after-use-default-no-copy-is-refused-for-good.md`
+and `folder-use-stops-on-one-damaged-version-with-no-way-to-skip-it.md`. Open
+LOW tickets worth reading first: `key-file-access-is-not-checked-at-all-on-windows.md`,
+`the-windows-machine-guid-read-has-never-run-on-windows.md` and
+`undo-still-stops-half-way-when-putting-a-saved-file-back-is-refused-as-unsafe.md`.
+Tickets opened: 45 new files in `docs/tickets/` since the entry below, from
+the reviews, the checks and a last batch filed on 2026-12-01 (Sonnet 5.5, with
+`devlog:tickets`). Closed: `last-fix-passes-not-independently-reviewed.md`
+(closed 2026-12-01 as fully covered by these reviews),
+`a-member-named-with-an-alternate-data-stream-is-not-matched-by-the-exclusion-filter-on-windows.md`
+(`7136981`, never run on Windows),
+`folder-scan-marks-another-computers-subfolder-as-this-computer-on-a-copied-tool-folder.md`
+and
+`use-default-no-copy-does-not-find-the-key-for-encrypted-versions-already-in-the-default-folder.md`
+(both `8d676c0`), and
+`undo-stops-when-claude-code-refreshed-a-restored-marketplace-file.md`
+(`8a60a38`). Decision rows 23 to 30 (23 to 25 the owner's, 26 to 30 Claude's, citing
+this entry). Release line unchanged: carriers at 0.3.0, latest tag `v0.2.0`.
+Files, from `git diff --stat 71755b6..1ffcba0` (150 files, 14482 insertions,
+394 deletions; 55 of them are the three commits of the entry below): 36 new
+modules in `claude_cfg/`, among them `history_folder_manager.py`,
+`folder_switch_guard.py`, `switch_leftovers.py`, `reading_keys.py`,
+`machine_identity.py`, `machine_binding.py`, `restore_member_policy.py`,
+`delete_gate.py`, `volatile_values.py` and `cli/folder_commands.py`; 56 new
+test files (62 touched), among them `test_copied_tool_folder.py`,
+`test_refused_delete_backup.py` and the `test_setup_skill_*` files;
+`skills/setup/SKILL.md` (92 lines); new `HISTORY-FOLDER.md` (105 lines);
+README, SECURITY.md, PORTABILITY.md. In the main checkout, uncommitted:
+`docs/DECISIONS.md`, `docs/PROGRESS.md`, `CHANGELOG.md` and the tickets.
+
+**2026-11-29: Independent review of the 0.3.0 fix passes, all eight findings fixed and combined on one branch; setup feature researched and decided; release held for it (review + code + tests + research, no spend beyond tokens). 🟡 PARTIAL [unreleased]**
+Follows the entry below. The owner asked to finish everything and make the
+plugin fit to publish. CI on `71755b6` passed on 15 of 15 jobs. A reviewer
+(Fable 5.2, read-only, scratch folders) read the three fix passes of
+2026-11-25 that had never been independently reviewed, plus commit `2309a20`:
+no data loss in the ordinary save, restore and undo flow, nothing rated must
+fix, eight real defects (seven reproduced, one read) and eight minor ones.
+Decision row 22: all eight are fixed before release. Three implementers
+(Opus 5.5) worked in separate worktrees, each writing a failing test first:
+(1) the owner's own first real `/config-history:restore` showed
+`plugins/known_marketplaces.json` in the preview although only its
+`lastUpdated` had changed, and menus with no way to restore nothing; fixed by
+a new `claude_cfg/volatile_values.py` used by the restore plan, and a "Cancel,
+restore nothing" choice on every question of the restore skill (the owner
+chose "every question"); `627 passed` to `650 passed`. (2) Tool safety:
+snapshot members not in normal form (`./x`, `a//b`) are refused and a restore
+destination that the exclusion filter excludes is refused; snapshot-derived
+text is cleaned before printing; nothing under `permissions` in a settings
+file is a source of references and a reference never adds `*.jsonl`, `*.log`,
+`stats-cache.json`, `settings.local.json` or `.claude.json*`; the file mode is
+stored in the zip entry and a re-created script gets its execute bit back;
+piped output is no longer hard-wrapped at 80 columns; the slug in a version's
+file name is capped; `627 passed` to `689 passed`. (3) Plugin and undo: the
+installer runs `python -I -m claude_cfg --version` in a new environment before
+switching to it and the start hook rebuilds a broken one under the existing
+lock and back-off (a timeout is not "broken"); one place for the "backend
+library missing" wording, with a plugin message that names the pip extra;
+`undo` reverts only the most recent restore and needs `--earlier` to go
+further back; two text corrections; `627 passed` to `665 passed`. All three
+had started from `main` by mistake (the worktree tool branches from the
+default branch) and reset to `71755b6` before editing. Combined by cherry-pick
+with no conflicts as `a51bb83`, `964ec5d`, `901e74f` on the branch
+`worktree-agent-a811d4513149bf0be`: `750 passed in 20.49s` on Python 3.12.
+Honest limits, which is why this is partial: the combined fix pass is being
+verified by the reviewer (Fable 5.2) and had not reported when this entry was
+written; Python 3.9 was not run on the new code (parsed for 3.9 only); the
+fixes are not on `feat/hardening-and-coverage` yet and not pushed; the owner's
+interactive restore test got as far as the file question (the silent save at
+session end and the version list were seen: version 2 at 21:43, `CLAUDE.md`
+changed) and its remaining steps (confirm, restore, undo, change notice) are
+not reported back yet. A verifier (Opus 5.5) could not run restore and undo in
+headless sessions: Claude Code is not signed in under a scratch
+`CLAUDE_CONFIG_DIR` (`Not logged in`), and it was told never to use the real
+one; it did see the SessionStart hook fire and build the environment in a
+not-signed-in session.
+Setup feature: the owner asked to choose where the history is saved (a Google
+Drive folder, for backup) and to restore settings on a new PC from that
+folder, "some sort of init". Three research passes before any design: the
+code (Sonnet 5.5, scratch runs): the automatic history can already be pointed
+elsewhere through `config set local.path`, a second machine can list and
+restore, but `init` is prompt-only, a missing folder is silently created, a
+machine with its own settings saves on top of another's history, a 0-byte zip
+fails with a raw `BadZipFile`, and there is no keychain support; Claude Code's
+plugin docs (claude-code-guide): `userConfig` with a `directory` type exists
+and reaches hooks as `CLAUDE_PLUGIN_OPTION_<KEY>`, there is no install or
+first-run event and a hook cannot prompt; cloud folders (Sonnet 5.5, vendor
+pages): reads of files that are not downloaded trigger a download and fail
+offline, no vendor guarantees an upload before sleep, permission bits are not
+documented as kept, and vendors warn against live rewritten databases, which a
+write-once format is not. The owner chose a guided `/config-history:setup`
+skill with one history per computer in the chosen folder (row 23), a
+generated key file for encryption (row 24), and to hold 0.3.0 until the
+feature is built and reviewed (row 25); earlier the same day: cut and tag
+after checks pass, switch the owner's install to GitHub after the merge, merge
+the two Dependabot pull requests after the release. An implementer (Opus 5.5)
+is building the command line core on top of `901e74f`; the skill and the docs
+follow. Tickets filed for findings not fixed in this release:
+`restore-expands-a-literal-home-variable-inside-saved-files.md`,
+`pull-records-hashes-of-files-it-did-not-write.md`,
+`sftp-upload-is-not-written-to-a-temporary-name.md`,
+`gist-backend-shows-a-keyerror-on-a-failed-first-upload.md`,
+`undo-leaves-an-emptied-folder-behind.md`,
+`undo-stops-when-claude-code-refreshed-a-restored-marketplace-file.md`,
+`windows-short-names-not-checked-against-the-exclusion-filter.md`. Decision
+rows 22 to 25. Release line unchanged: carriers at 0.3.0, latest tag
+`v0.2.0`. Files: the three commits touch 55 files (`git diff 71755b6 901e74f
+--stat`); in the main checkout `docs/DECISIONS.md`, `docs/PROGRESS.md` and the
+seven tickets, uncommitted.
+
 **2026-11-29: Plugin installed on the owner's machine from this checkout; first version saved; setup notice seen on screen in an interactive session (install + check, no code change, no spend). 🟡 PARTIAL**
 Follows the two entries below. After the rename the owner asked how to
 "initialize" the plugin (there is no such step) and pasted the first install
