@@ -1,0 +1,148 @@
+"""Applying a restore plan: write what changed, then delete what it says to.
+
+Every write and delete is checked again here, not only when the plan is
+built, so a plan that was tampered with or built from a hostile snapshot
+still cannot touch anything outside the tracked roots.
+"""
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Mapping, Optional
+
+from claude_cfg.delete_gate import REFUSED_DELETE_REASON, SafeDeleter
+from claude_cfg.display_text import printable_text
+from claude_cfg.errors import RestoreConflictError, UnsafeSnapshotEntryError
+from claude_cfg.exclusion_filter import is_excluded
+from claude_cfg.external_members import is_external_member
+from claude_cfg.file_modes import grant_stored_execute
+from claude_cfg.path_identity import path_identity
+from claude_cfg.path_matching import CaseProbe, folder_ignores_case
+from claude_cfg.restore_plan import RestorePlan
+from claude_cfg.snapshot_names import check_member_name
+
+# The delete gate lives in claude_cfg.delete_gate; the names stay importable
+# from here for existing callers.
+__all__ = [
+    "AppliedRestore", "REFUSED_DELETE_REASON", "RestoreWriter", "SafeDeleter",
+    "resolve_inside", "write_inside",
+]
+
+
+@dataclass
+class AppliedRestore:
+    written: list[str] = field(default_factory=list)
+    deleted: list[str] = field(default_factory=list)
+    refused_deletes: list[str] = field(default_factory=list)
+    # Refused deletes with a reason of their own: a symlink on the way that
+    # leads somewhere a restore never deletes, or a file the system kept.
+    refused_delete_reasons: dict[str, str] = field(default_factory=dict)
+    # Created files whose saved execute bit could not be set.
+    not_made_executable: list[str] = field(default_factory=list)
+
+
+class RestoreWriter:
+    """Writes the files a plan changes and deletes the files it removes."""
+
+    def __init__(self, case_probe: Optional[CaseProbe] = None) -> None:
+        self._case_probe = case_probe or folder_ignores_case
+
+    @staticmethod
+    def check_destinations(plan: RestorePlan) -> None:
+        """Refuse the whole plan if a file and a folder are swapped, or if any
+        write would land outside the target."""
+        if plan.conflicts:
+            raise RestoreConflictError(
+                "Nothing was written, because a file and a folder are swapped between "
+                "this machine and the snapshot. Move these aside and pull again: "
+                + "; ".join(printable_text(conflict) for conflict in plan.conflicts)
+            )
+        base = plan.target_dir.resolve()
+        for relative_path in plan.files_to_write:
+            resolve_inside(plan.target_dir, base, relative_path)
+
+    def apply(self, plan: RestorePlan, member_modes: Optional[Mapping[str, int]] = None) -> AppliedRestore:
+        """Write and delete what ``plan`` says. ``member_modes`` are the saved
+        permission bits per snapshot member; a file this creates gets the
+        saved execute bits back, an overwritten file keeps its mode. A file
+        whose bits cannot be set is still written and is listed in
+        :attr:`AppliedRestore.not_made_executable`."""
+        applied = AppliedRestore()
+        base = plan.target_dir.resolve()
+        self.check_destinations(plan)
+        modes = _ModeLookup(member_modes or {}, lambda: self._case_probe(plan.target_dir))
+        created = set(plan.to_create)
+        for relative_path in plan.files_to_write:
+            if is_external_member(relative_path):
+                continue
+            content = plan.content_to_write[relative_path]
+            destination = write_inside(plan.target_dir, base, relative_path, content)
+            if relative_path in created and not grant_stored_execute(
+                destination, modes.get(relative_path)
+            ):
+                applied.not_made_executable.append(relative_path)
+            applied.written.append(relative_path)
+        deleter = SafeDeleter(plan.target_dir, plan.tracked_roots)
+        for relative_path in plan.to_delete:
+            refusal = deleter.delete_or_explain(relative_path)
+            if refusal is None:
+                applied.deleted.append(relative_path)
+                continue
+            applied.refused_deletes.append(relative_path)
+            if refusal != REFUSED_DELETE_REASON:
+                applied.refused_delete_reasons[relative_path] = refusal
+        return applied
+
+
+class _ModeLookup:
+    """Saved permission bits by the path a plan writes. On a disk that
+    ignores case the plan may spell an existing folder the way the disk
+    does, so an exact member name is tried first and, only on such a disk,
+    the folded comparison form second. On a case-sensitive disk a member
+    never inherits the bits of a case twin. ``ignores_case`` is asked only
+    when an exact name misses, so a plain restore writes no probe file."""
+
+    def __init__(self, member_modes: Mapping[str, int], ignores_case: Callable[[], bool]) -> None:
+        self._exact = dict(member_modes)
+        self._ignores_case = ignores_case
+        self._by_identity: Optional[dict[str, int]] = None
+
+    def get(self, relative_path: str) -> Optional[int]:
+        if relative_path in self._exact:
+            return self._exact[relative_path]
+        if self._by_identity is None:
+            self._by_identity = self._folded_modes() if self._ignores_case() else {}
+        return self._by_identity.get(path_identity(relative_path))
+
+    def _folded_modes(self) -> dict[str, int]:
+        folded: dict[str, int] = {}
+        for name in sorted(self._exact):
+            folded.setdefault(path_identity(name), self._exact[name])
+        return folded
+
+
+def resolve_inside(target_dir: Path, base: Path, relative_path: str) -> Path:
+    """The real destination of a path, refused when it lands outside ``base``
+    or on a path the exclusion filter excludes.
+
+    The exclusion check runs on where the write really lands, after symlinks
+    are followed, so neither an odd spelling nor a symlinked folder can put
+    a file into ``projects/`` or a plugin's private data folder.
+    """
+    check_member_name(relative_path)
+    destination = (target_dir / relative_path).resolve()
+    if not destination.is_relative_to(base):
+        raise UnsafeSnapshotEntryError(f"Refusing unsafe zip entry: {relative_path!r}")
+    if is_excluded(destination.relative_to(base).as_posix()):
+        raise UnsafeSnapshotEntryError(
+            f"Refusing zip entry that would write an excluded path: {relative_path!r}"
+        )
+    return destination
+
+
+def write_inside(target_dir: Path, base: Path, relative_path: str, content: bytes) -> Path:
+    """Write one file, refusing any path that resolves outside ``base`` or
+    onto an excluded path. Returns where it was written."""
+    destination = resolve_inside(target_dir, base, relative_path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(content)
+    return destination
