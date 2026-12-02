@@ -248,5 +248,95 @@ def test_security_counts_four_skills_and_names_setup():
     assert "There are three." not in security
 
 
+def _step(text: str, number: int) -> str:
+    start = text.index(f"\n{number}. ")
+    following = re.search(r"\n(\d+\. |When a command fails)", text[start + 1:])
+    return text[start:start + 1 + following.start()] if following else text[start:]
+
+
+def test_a_computer_not_set_up_is_told_so_and_offered_the_plugins_own_folder_first():
+    """Decision row 34: nothing is saved until setup, which offers the
+    plugin's own folder, a chosen folder, a restore, then cancel."""
+    text = body()
+    assert 'If `setup` is "none", config-history is not set up yet' in _step(text, 1)
+    assert "nothing is being saved yet" in _step(text, 1)
+    choices = [
+        "Save the history in the plugin's own folder on this computer.",
+        "Save the history to a folder they choose",
+        "Restore settings from a history in a folder, for a new computer.",
+        CANCEL_CHOICE,
+    ]
+    step_2 = _step(text, 2)
+    positions = [step_2.index(choice) for choice in choices]
+    assert positions == sorted(positions)
+    assert 'Offer this only when `setup` is "none".' in step_2
+    assert "For the plugin's own folder, go to step 10." in step_2
+
+
+def test_the_plugins_own_folder_is_confirmed_before_it_is_set_up():
+    step_10 = _step(body(), 10)
+    for fact in ("this computer only", "not encrypted", "only their user account can read it",
+                 "automatic saving is on"):
+        assert fact in step_10, fact
+    asked = step_10.index('Ask: "Set this up now?"')
+    command = step_10.index("Then run `config-history folder use-default`")
+    assert asked < step_10.index(CANCEL_CHOICE, asked) < command
+    assert "Go on only after a clear yes." in step_10[asked:command]
+    assert "never a replacement for this confirmation" in step_10[asked:command]
+    assert 'If the output starts with "Already saving to"' in step_10[command:]
+
+
+def test_the_steps_read_right_for_a_computer_not_set_up():
+    text = body()
+    assert 'When `setup` was "none", say first that nothing is saved on this computer' in _step(text, 5)
+    assert "for that choice, go to step 10" in _step(text, 5)
+    step_7 = _step(text, 7)
+    assert (
+        'when `setup` was "none" and the scan showed no history of this computer (`this_computer`) in '
+        "the folder: that a new history starts there, that the first version of their settings is saved "
+        "right away"
+    ) in step_7
+    assert (
+        'when `setup` was "none" and the scan showed a history of this computer in the folder: that '
+        "the versions this computer saved there before are kept as they are, that a full copy"
+    ) in step_7
+    assert (
+        'when `setup` was "none" and `history_path` was not null: that the versions an earlier setup left '
+        "on this computer are not copied: they are moved, whole, from `history_path` to a folder beside it"
+    ) in step_7
+    assert "a new history starts there, and the first version of their settings is saved right away" in _step(text, 10)
+    assert "`versions` in step 1 was 0" in _step(text, 4)
+
+
 def test_setup_skill_file_exists_where_the_plugin_looks():
     assert Path(SETUP_FILE).is_file()
+
+
+def test_a_setup_from_nothing_asks_for_no_key_file_because_of_earlier_versions():
+    """Decision row 37: earlier versions never block setup, so step 1 only
+    says how many there are, and step 6 is the usual encryption question."""
+    text = body()
+    step_1 = _step(text, 1)
+    none_part = step_1[:step_1.index("Otherwise tell the user")]
+    assert "that setting it up starts a new history and keeps them" in none_part
+    assert "key file" not in none_part and "encrypted" not in none_part
+    assert _step(text, 6).lstrip().startswith("6. Ask whether to encrypt the history in the folder")
+
+
+def test_the_plugins_own_folder_is_never_encrypted_and_names_where_earlier_versions_went():
+    """Row 34 point 4, as row 37 restores it: no encryption option in step 10."""
+    step_10 = _step(body(), 10)
+    assert "Then run `config-history folder use-default`, never with an encryption option." in step_10
+    assert "--encrypt" not in step_10 and "--key-file" not in step_10
+    assert "the versions an earlier setup left there are moved, whole, to a folder beside it" in step_10
+    moved = step_10.index('When a line starts with "Moved the"')
+    assert "they type `/config-history:setup`, choose to restore settings from a history in a folder" in step_10[moved:]
+
+
+def test_the_kept_rule_of_the_restore_preview_cannot_swallow_the_kept_versions_line():
+    text = body()
+    assert 'If a line of the restore preview starts with "Kept"' in _step(text, 5)
+    assert "This is about the restore preview only" in _step(text, 5)
+    assert (
+        'that the versions already saved in that folder were kept, and how many, when a line starts with "Kept the"'
+    ) in _step(text, 8)

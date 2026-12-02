@@ -12,13 +12,13 @@ from typer.testing import CliRunner
 from claude_cfg import config as cfg_mod
 from claude_cfg import core
 from claude_cfg.cli import app, session_hook_commands
-from claude_cfg.default_history import load_or_create_config
 from claude_cfg.paths import CLAUDE_CFG_HOME_ENV, CLAUDE_CONFIG_DIR_ENV, claude_dir, config_file
 from claude_cfg.program_name import PROGRAM_NAME_ENV
 from claude_cfg.providers import get_provider
 from claude_cfg.session_hook_manager import SessionHookTimeLimits
 from claude_cfg.snapshot_store import SnapshotStore
 from tests.memory_provider import MemoryProvider
+from tests.setup_helpers import set_up_default_history
 from tests.sync_helpers import push_from_other_machine, write_files
 
 runner = CliRunner()
@@ -41,7 +41,7 @@ def _message(output: str) -> str:
 @pytest.fixture
 def default_setup(isolated_home):
     write_files(claude_dir(), {"settings.json": "{}", "CLAUDE.md": "# one"})
-    return load_or_create_config()
+    return set_up_default_history()
 
 
 @pytest.fixture
@@ -212,10 +212,20 @@ def test_module_entry_point_prints_one_json_line(tmp_path):
            CLAUDE_CONFIG_DIR_ENV: str(claude), CLAUDE_CFG_HOME_ENV: str(tool)}
     env.pop(PROGRAM_NAME_ENV, None)
     command = [sys.executable, "-m", "claude_cfg", "session-hook"]
+    before_setup = subprocess.run(command + ["start"], env=env, capture_output=True, text=True,
+                                  stdin=subprocess.DEVNULL, timeout=60)
+    assert before_setup.returncode == 0
+    assert _message(before_setup.stdout).startswith("claude-cfg is installed but not set up")
+    assert not (tool / "config.json").exists()
+    set_up = subprocess.run([sys.executable, "-m", "claude_cfg", "folder", "use-default"], env=env,
+                            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    assert set_up.returncode == 0, set_up.stdout + set_up.stderr
+    assert "Saved version 1, the first version of your settings." in set_up.stdout
+    write_files(claude, {"CLAUDE.md": "# rules, changed"})
     started = subprocess.run(command + ["start"], env=env, capture_output=True, text=True,
                              stdin=subprocess.DEVNULL, timeout=60)
     assert started.returncode == 0
-    assert _message(started.stdout).startswith("claude-cfg: saved version 1")
+    assert _message(started.stdout).startswith("claude-cfg: saved version 2")
     ended = subprocess.run(command + ["end"], env=env, capture_output=True, text=True,
                            stdin=subprocess.DEVNULL, timeout=60)
     assert ended.returncode == 0 and ended.stdout == ""

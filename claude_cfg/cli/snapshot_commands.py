@@ -16,6 +16,7 @@ from claude_cfg.cli.history_output import print_history
 from claude_cfg.cli.other_history_options import (
     FROM_KEY_FILE_OPTION,
     FROM_OPTION,
+    config_for_reading,
     other_history_from,
     print_reading_line,
 )
@@ -73,7 +74,7 @@ def list_command(
     key_file: Optional[str] = FROM_KEY_FILE_OPTION,
 ) -> None:
     """List the saved versions, newest first."""
-    cfg = load_config_or_exit()
+    cfg = config_for_reading(from_folder, key_file)
     with reported_errors():
         other = other_history_from(cfg, from_folder, key_file)
         if other is not None:

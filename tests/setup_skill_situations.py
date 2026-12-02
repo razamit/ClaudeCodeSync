@@ -6,14 +6,17 @@ went missing) and returns what the command the skill runs there printed.
 """
 
 import os
+import subprocess
 import sys
 from pathlib import Path
 from typing import Tuple
 
 import pytest
 
-from claude_cfg.paths import history_key_file
+from claude_cfg.paths import config_dir, history_dir, history_key_file
 from tests.setup_skill_world import Ran, SetupWorld
+
+WRAPPER = Path(__file__).resolve().parent.parent / "bin" / "config-history"
 
 
 def computer_a_on_drive(world: SetupWorld, *options: str) -> Tuple[Path, Ran]:
@@ -186,3 +189,89 @@ def preview_keeping_files_of_this_computer(world: SetupWorld) -> Ran:
     key_of_a = world.key_copy("a")
     computer_b_with_files_of_its_own(world)
     return world.run("restore", "--dry-run", "--from", subfolder, "--point", "1", "--key-file", key_of_a)
+
+
+def first_setup_on_drive(world: SetupWorld) -> Ran:
+    """Computer C, never set up, sets up in the drive: the first version is
+    saved at once (decision row 35 point 3)."""
+    world.use("c")
+    world.write_claude_file("settings.json", '{"value": "c"}')
+    return world.run("folder", "use", world.drive, "--encrypt")
+
+
+def earlier_versions_left_in_the_own_folder(world: SetupWorld) -> None:
+    """Computer E was set up in the plugin's own folder and saved two
+    versions, then lost its config."""
+    world.use("e")
+    world.write_claude_file("settings.json", '{"value": "e-1"}')
+    assert world.run("folder", "use-default").exit_code == 0
+    world.save("e-2", "second")
+    world.forget_setup()
+
+
+def earlier_versions_moved_on_setup_in_the_drive(world: SetupWorld) -> Ran:
+    """E is set up in the drive: its earlier versions are moved aside too
+    (decision row 38 point 1)."""
+    earlier_versions_left_in_the_own_folder(world)
+    return world.run("folder", "use", world.drive, "--encrypt")
+
+
+def earlier_versions_moved_on_setup_in_the_own_folder(world: SetupWorld) -> Ran:
+    """E is set up in the plugin's own folder again: its earlier versions
+    are moved aside (decision row 37)."""
+    earlier_versions_left_in_the_own_folder(world)
+    return world.run("folder", "use-default")
+
+
+def set_up_again_in_the_same_folder(world: SetupWorld) -> Ran:
+    """Computer F was set up straight into the drive and saved there, then
+    lost its config and is set up in the drive again (decision row 37
+    point 2): its versions there are kept, unread."""
+    world.use("f")
+    world.write_claude_file("settings.json", '{"value": "f-1"}')
+    assert world.run("folder", "use", world.drive, "--encrypt").exit_code == 0
+    world.save("f-2", "second")
+    world.forget_setup()
+    return world.run("folder", "use", world.drive, "--encrypt")
+
+
+def command_before_the_install_finished(world: SetupWorld) -> Ran:
+    """The plugin's command before its private environment is installed:
+    the wrapper finds no pointer file in a fresh home."""
+    if not os.path.exists("/bin/sh"):
+        pytest.skip("the plugin's command is a POSIX shell script")
+    home = world.root / "fresh home"
+    home.mkdir()
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(home)}
+    result = subprocess.run(
+        ["/bin/sh", str(WRAPPER), "folder", "show", "--json"], env=env, capture_output=True, text=True, timeout=30
+    )
+    return Ran(result.returncode, result.stdout + result.stderr)
+
+
+def set_up_again_elsewhere_then_back_to_the_drive(world: SetupWorld) -> Ran:
+    """Computer G was set up in the drive, lost its config, was set up in the
+    plugin's own folder, which saved its own version 1, and then chooses
+    the drive again: the two version 1s differ, so the switch is refused."""
+    world.use("g")
+    world.write_claude_file("settings.json", '{"value": "g-1"}')
+    assert world.run("folder", "use", world.drive, "--encrypt").exit_code == 0
+    world.forget_setup()
+    world.write_claude_file("settings.json", '{"value": "g-2"}')
+    assert world.run("folder", "use-default").exit_code == 0
+    return world.run("folder", "use", world.drive, "--encrypt")
+
+
+def own_folder_chosen_after_restoring_from_moved_versions(world: SetupWorld) -> Ran:
+    """Step 5 restored from a moved ``history-earlier-*`` folder through its
+    parent, the tool's own folder, then offers to save "in this folder too"."""
+    ran = earlier_versions_moved_on_setup_in_the_own_folder(world)
+    assert ran.exit_code == 0, ran.output
+    return world.run("folder", "use", config_dir(), "--encrypt")
+
+
+def earlier_history_that_cannot_be_moved(world: SetupWorld) -> Ran:
+    """The earlier history in the tool's own folder cannot be renamed."""
+    earlier_versions_left_in_the_own_folder(world)
+    world.refuse_renaming(history_dir())
+    return world.run("folder", "use-default")

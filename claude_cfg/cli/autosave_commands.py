@@ -46,6 +46,8 @@ def autosave_summary(result: AutoSaveResult, wording: Optional[CommandWording] =
 def _saved_summary(result: AutoSaveResult, wording: CommandWording) -> str:
     if result.first_version:
         text = f"Saved version {result.snapshot_id}, the first version of your settings."
+    elif result.full_copy:
+        text = f"Saved version {result.snapshot_id}, a full copy of your settings."
     else:
         changed = result.changed_paths
         text = (

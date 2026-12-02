@@ -25,7 +25,17 @@ from claude_cfg.paths import (
     state_file,
 )
 from claude_cfg.sync_state import SyncStateStore
+from tests.setup_helpers import set_up_default_history
 from tests.sync_helpers import read_tree, write_files
+
+
+@pytest.fixture(autouse=True)
+def set_up_default_history_here(isolated_home):
+    """Every test here starts on a computer set up with the default local
+    history, as ``folder use-default`` leaves it: nothing is saved before
+    setup (decision row 34)."""
+    set_up_default_history()
+
 
 runner = CliRunner()
 POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
@@ -246,8 +256,9 @@ def test_the_saved_state_follows_the_copy_into_an_encrypted_folder(isolated_home
 
 
 def test_show_reports_the_setup_without_changing_anything(isolated_home, drive):
+    before = config_file().read_bytes()
     result = _invoke("folder", "show", "--json")
-    assert result.exit_code == 0 and not config_file().exists()
+    assert result.exit_code == 0 and config_file().read_bytes() == before
     assert json.loads(result.output)["setup"] == "default"
     _two_local_versions()
     assert _invoke("folder", "use", drive, "--encrypt").exit_code == 0

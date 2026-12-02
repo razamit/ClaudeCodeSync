@@ -17,10 +17,10 @@ from typer.testing import CliRunner
 
 from claude_cfg.backup_manager import BackupManager
 from claude_cfg.cli import app, output
-from claude_cfg.default_history import load_or_create_config
 from claude_cfg.paths import backups_dir, claude_dir
 from claude_cfg.private_file import write_private_json
 from claude_cfg.program_name import PROGRAM_NAME_ENV
+from tests.setup_helpers import set_up_default_history
 from tests.sync_helpers import write_files
 
 runner = CliRunner()
@@ -54,7 +54,7 @@ def invoke(*args, expected_exit=0):
 def restored_marketplace_change(isolated_home):
     """Version 1 has one marketplace, version 2 two; version 1 is then restored."""
     write_files(claude_dir(), {"CLAUDE.md": "# a", MARKETPLACES: marketplaces_text("2026-11-01")})
-    load_or_create_config()
+    set_up_default_history()
     invoke("save", "one")
     two = ("anthropics/official", "me/mine")
     write_files(claude_dir(), {MARKETPLACES: marketplaces_text("2026-11-02", two)})
@@ -92,7 +92,7 @@ def test_backup_without_stable_hashes_behaves_as_before(restored_marketplace_cha
 
 def test_earlier_with_nothing_left_uses_plugin_words(plugin_name, isolated_home):
     write_files(claude_dir(), {"CLAUDE.md": "# a"})
-    load_or_create_config()
+    set_up_default_history()
     invoke("save", "one")
     refused = invoke("undo", "--earlier", expected_exit=1)
     assert "There is no restore to undo." in refused and "pull" not in refused

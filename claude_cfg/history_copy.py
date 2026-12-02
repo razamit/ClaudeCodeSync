@@ -55,10 +55,13 @@ class CopyReport:
 
     ``reader_index`` is the position in ``existing_readers`` of the key that
     opened the encrypted versions left in a target without encryption.
+    ``target_held`` is how many versions the target held before the copy,
+    the ones ``already_there`` counts and any others.
     """
 
     copied: int = 0
     already_there: int = 0
+    target_held: int = 0
     left_plain: int = 0
     left_encrypted: int = 0
     key_map: Dict[str, str] = field(default_factory=dict)
@@ -95,7 +98,7 @@ class HistoryCopyManager:
         entries = self._source.list_entries()
         existing = {base_key(p.key): p for p in self._target_index.list_parsed_keys()}
         self._refuse_clashes(entries, existing)
-        report = CopyReport()
+        report = CopyReport(target_held=len(existing))
         copied_entries: List[SnapshotEntry] = []
         for entry in entries:
             present = existing.get(base_key(entry.key))
@@ -239,5 +242,6 @@ def _not_the_same_message(snapshot_id: int) -> str:
 def _reason(error: BaseException) -> str:
     """An error's own message, or for a file system error only its kind."""
     if isinstance(error, ClaudeCfgError):
-        return str(error)
+        text = str(error).rstrip()
+        return text if text.endswith(".") else f"{text}."
     return f"{type(error).__name__}."

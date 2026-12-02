@@ -10,18 +10,20 @@ from typer.testing import CliRunner
 from claude_cfg import config as cfg_mod
 from claude_cfg import core
 from claude_cfg.autosave_manager import AutoSaveOutcome
-from claude_cfg.autosave_message import MESSAGE_LIMIT, autosave_message, file_list_text
+from claude_cfg.autosave_message import FULL_COPY_MESSAGE, MESSAGE_LIMIT, autosave_message, file_list_text
 from claude_cfg.autosave_setup import build_autosave_manager
 from claude_cfg.cli import app
 from claude_cfg.config import is_autosave_enabled
-from claude_cfg.default_history import load_or_create_config
 from claude_cfg.exclusive_lock import ExclusiveFileLock
 from claude_cfg.passphrase import PASSPHRASE_ENV_VAR
-from claude_cfg.paths import autosave_lock_file, claude_dir
+from claude_cfg.cli.autosave_commands import autosave_summary
+from claude_cfg.paths import autosave_lock_file, claude_dir, state_file
+from claude_cfg.session_hook_lines import autosave_line
 from claude_cfg.providers import get_provider
 from claude_cfg.snapshot import read_manifest
 from claude_cfg.snapshot_index import SnapshotIndexManager
 from claude_cfg.snapshot_store import SnapshotStore
+from tests.setup_helpers import set_up_default_history
 from tests.sync_helpers import write_files
 
 runner = CliRunner()
@@ -30,7 +32,7 @@ runner = CliRunner()
 @pytest.fixture
 def default_cfg(isolated_home):
     write_files(claude_dir(), {"settings.json": '{"a": 1}', "CLAUDE.md": "# rules"})
-    return load_or_create_config()
+    return set_up_default_history()
 
 
 def _run(cfg):
@@ -49,6 +51,27 @@ def test_first_run_saves_a_first_version(default_cfg):
     assert entry.automatic and entry.message == "auto: first version"
     manifest = read_manifest(SnapshotStore(get_provider(default_cfg)).fetch_zip(entry))
     assert manifest["automatic"] is True
+
+
+def test_with_no_record_of_the_last_save_over_saved_versions_it_saves_a_full_copy(default_cfg):
+    """No sync state while the history holds versions, as after a setup from
+    nothing (decision row 37 point 4): a full baseline, never labelled the
+    first version."""
+    _run(default_cfg)
+    write_files(claude_dir(), {"settings.json": '{"a": 2}'})
+    state_file().unlink()
+    result = _run(default_cfg)
+    assert result.outcome is AutoSaveOutcome.SAVED and result.full_copy and not result.first_version
+    assert (result.snapshot_id, result.previous_id) == (2, 1)
+    assert [entry.message for entry in _entries(default_cfg)] == ["auto: first version", FULL_COPY_MESSAGE]
+    assert autosave_summary(result) == (
+        "Saved version 2, a full copy of your settings. Go back with: claude-cfg restore --point 1"
+    )
+    assert autosave_line(result) == (
+        "claude-cfg: saved version 2, a full copy of your settings. Go back with: claude-cfg restore --point 1"
+    )
+    history = runner.invoke(app, ["history"]).output
+    assert "full copy of your settings" in history
 
 
 def test_changes_are_saved_with_a_generated_message(default_cfg):
@@ -70,7 +93,7 @@ def test_no_changes_saves_nothing(default_cfg):
 
 
 def test_empty_claude_folder_saves_nothing(isolated_home):
-    cfg = load_or_create_config()
+    cfg = set_up_default_history()
     assert _run(cfg).outcome is AutoSaveOutcome.NO_CHANGES
 
 

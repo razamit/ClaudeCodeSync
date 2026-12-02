@@ -1,17 +1,18 @@
-"""The local history that works with no setup.
+"""The local history in the tool's own folder, the plugin's own folder.
 
-Until the user runs ``init``, every command uses a config written on first
-use: snapshots go to ``<config dir>/history`` on this machine, the default
-tracked list, no encryption, no MCP server sync, and auto-save on. The
-config carries ``automatic_default: true`` so ``init`` and ``status`` can
-tell it apart from a setup the user chose.
+``folder use-default`` writes this config when the user chooses it at
+setup: snapshots go to ``<config dir>/history`` on this machine, the
+default tracked list, no encryption, no MCP server sync, and auto-save on.
+Nothing writes it by itself any more (decision row 34). Before setup, the
+commands that work without one use it in memory only
+(:mod:`claude_cfg.setup_gate`). The config carries ``automatic_default:
+true`` so ``init`` and ``status`` can tell it apart from a backend set up
+with ``init``.
 """
 
-import os
 from pathlib import Path
 from typing import Optional
 
-from claude_cfg import config as cfg_mod
 from claude_cfg.config import (
     AUTOMATIC_DEFAULT_KEY,
     AUTOSAVE_KEY,
@@ -21,8 +22,7 @@ from claude_cfg.config import (
     MCP_SERVERS_KEY,
     is_automatic_default,
 )
-from claude_cfg.paths import config_file, history_dir
-from claude_cfg.private_file import PRIVATE_DIR_MODE, make_private_dirs
+from claude_cfg.paths import history_dir
 from claude_cfg.providers.local import LocalProvider
 from claude_cfg.snapshot_keys import SNAPSHOT_PREFIX, parse_snapshot_key
 
@@ -38,31 +38,6 @@ def build_default_config() -> dict:
         AUTOSAVE_KEY: {"enabled": True, "keep": DEFAULT_AUTOSAVE_KEEP},
         AUTOMATIC_DEFAULT_KEY: True,
     }
-
-
-def load_or_create_config() -> dict:
-    """The saved config, or the automatic default written now when there is none.
-
-    Two processes may both find no config and both write the default; they
-    write the same text and each write replaces the file in one step.
-    """
-    try:
-        return cfg_mod.load()
-    except FileNotFoundError:
-        pass
-    default_config = build_default_config()
-    try:
-        cfg_mod.save(default_config)
-    except OSError:
-        if config_file().exists():
-            return cfg_mod.load()
-        raise
-    make_private_dirs(history_dir())
-    try:
-        os.chmod(history_dir(), PRIVATE_DIR_MODE)  # also when it existed already
-    except OSError:
-        pass
-    return default_config
 
 
 def existing_local_history(cfg: Optional[dict]) -> Optional[tuple[Path, int]]:

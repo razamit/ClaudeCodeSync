@@ -12,26 +12,52 @@ This section will be released as 0.3.0.
 ### Added
 - The `config-history` Claude Code plugin (version 0.3.0). Install it with
   `claude plugin marketplace add razamit/config-history` and
-  `claude plugin install config-history@config-history`. It needs no setup: on the
-  first session it builds a private Python environment in the plugin's data
-  folder, in the background, using the Python already on the machine
-  (3.9 or later), and shows one line. Nothing is added to the global Python
-  packages. The build downloads the tool's dependencies from PyPI.
-- Auto-save. At session start and end, the plugin's hooks save a new version
-  when tracked config files changed since the last one, and keep the newest 50
+  `claude plugin install config-history@config-history`, then type
+  `/config-history:setup` once and choose where to save. On the first session
+  it builds a private Python environment in the plugin's data folder, in the
+  background, using the Python already on the machine (3.9 or later), and
+  shows one line. Nothing is added to the global Python packages. The build
+  downloads the tool's dependencies from PyPI.
+- Auto-save. Once the tool is set up, at session start and end, the plugin's
+  hooks save a new version when tracked config files changed since the last one, and keep the newest 50
   automatic versions (`config autosave --keep` changes that). Versions saved by
   hand are never deleted. It saves nothing, and prunes nothing, when the chosen
   history folder is missing or when the settings were copied from another
   computer; session start says so once a day. Session start shows one line, for example
   "config-history: saved version 2 (2 files changed: settings.json,
   skills/demo/SKILL.md). To go back, type /config-history:restore". The
-  line uses `systemMessage`, so it does not enter Claude's context.
-- Zero-setup local history. With no config, the first command writes one that
-  stores versions in `~/.claude-cfg/history` (owner-only, not encrypted), with
-  the default tracked list, no MCP sync and auto-save on. `init` is optional.
-  `init` replaces that config, picks a backend and leaves auto-save off.
-  `/config-history:setup` and `claude-cfg folder use` move the history to a
-  folder of your choice without replacing the rest of the config.
+  line uses `systemMessage`, so it does not enter Claude's context. A save
+  with no record of the last saved version, into a history that already holds
+  versions, is called "a full copy of your settings", not the first version.
+- Nothing is saved until you set the tool up. `/config-history:setup` asks
+  where to save: the plugin's own folder on this computer
+  (`~/.claude-cfg/history`, owner-only, not encrypted, with the default tracked
+  list, no MCP sync and auto-save on), or a folder you choose. In a terminal,
+  `claude-cfg folder use-default` and `claude-cfg folder use FOLDER` do the
+  same, and `claude-cfg init` picks a backend and leaves auto-save off.
+  Setup saves the first version right away; if that save fails, setup still
+  stands and the next session start saves it. A setup after the config was
+  deleted is a fresh start that never opens what an earlier setup left, so no
+  old key, passphrase or damaged file can block it. Whichever folder you
+  choose, setup moves the earlier versions in `~/.claude-cfg/history` to
+  `~/.claude-cfg/history-earlier-<date>-<time>` first, and puts them back if
+  the setup fails. A history there that cannot be read is moved the same
+  way, and `folder show` says it is there. Versions already in this
+  computer's subfolder of the chosen folder are kept as they are, and setup
+  then saves a full copy of your settings after them; setup does not depend
+  on being able to read them. The setup report is printed before that save,
+  so an interrupted save still shows where the earlier versions went and
+  where a new key file is. The
+  plugin's own folder is never encrypted by the setup skill. Before
+  setup the session hooks save nothing and prune nothing, and session start says
+  once a day, in one line, that the tool is installed but not set up and names
+  `/config-history:setup`. Commands that need a history say the same and change
+  nothing. `folder show`, `folder scan`, `history --from`, `diff --from`,
+  `restore --from` (with or without `--dry-run`) and `undo` work before setup
+  and write no config, so a new computer can be restored from a folder first.
+  `folder show --json` reports `setup` as "none" then. `/config-history:setup`
+  and `claude-cfg folder use` move the history to a folder of your choice later
+  without replacing the rest of the config. (2026-12-02)
 - Four plugin skills, and a `config-history` command on the `PATH` of
   Claude's shell while the plugin is enabled. `/config-history:restore`, typed
   with no arguments, is the one command to remember: it lists recent versions
@@ -166,8 +192,9 @@ This section will be released as 0.3.0.
   version. A version that is not encrypted is refused when the same history
   holds encrypted versions, unless `--allow-plain` is given, because anyone who
   can write to a shared folder could add one. (2026-11-30)
-- `folder use-default` goes back to the default folder, `~/.claude-cfg/history/`,
-  and copies the versions back. They also stay in the chosen folder. It is not
+- `folder use-default` sets the tool up in the default folder,
+  `~/.claude-cfg/history/`, on a computer that is not set up yet. After that it
+  goes back to the default folder and copies the versions back. They also stay in the chosen folder. It is not
   encrypted unless you ask for encryption, and it changes nothing when this
   computer already saves there. When the chosen folder is missing it refuses
   and names `--no-copy`, which switches without copying. That is for a folder
@@ -220,8 +247,8 @@ This section will be released as 0.3.0.
   day, with the same back-off as a failed update. A start that was killed,
   terminated, interrupted by Ctrl+C or a closed terminal (Ctrl+C on Windows),
   or that ran out of time, is not taken as a broken environment, so it
-  rebuilds nothing. A rebuild whose first save fails is recorded as a failed
-  install, so retries back off instead of running at every session. A healthy
+  rebuilds nothing. A rebuild whose first run of the start hook fails is
+  recorded as a failed install, so retries back off instead of running at every session. A healthy
   start clears an old install failure, so the next update shows the update
   notice. (2026-11-30)
 - A backend set up with `claude-cfg init` that needs a library the plugin does
@@ -294,8 +321,8 @@ This section will be released as 0.3.0.
   `claude-cfg status --hook` entry. The hooks auto-save when auto-save is on
   and still print a notice when the backend has a newer snapshot. Do not use
   `integrate` and the plugin together, since each installs session hooks.
-- Auto-save is on for the automatic local history and off for a backend chosen
-  with `init`. With a backend, auto-save waits while the backend has a snapshot
+- Auto-save is on once setup has chosen a folder, the plugin's own or one you
+  choose, and off for a backend chosen with `init`. With a backend, auto-save waits while the backend has a snapshot
   newer than this machine's last sync. In a folder chosen with
   `/config-history:setup`, automatic saving keeps the setting it had (on by
   default); replacing an `init` backend with `folder use --replace-backend`

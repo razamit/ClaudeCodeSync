@@ -130,7 +130,8 @@ def history_key_file() -> Path:
 
 
 def folder_notice_file() -> Path:
-    """The day the "history folder not available" notice was last shown."""
+    """The day each once-a-day session notice was last shown, such as
+    "history folder not available" or "not set up"."""
     return config_dir() / "folder-notice.json"
 
 

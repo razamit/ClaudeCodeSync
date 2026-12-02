@@ -13,9 +13,9 @@ import pytest
 from typer.testing import CliRunner
 
 from claude_cfg.cli import app, output
-from claude_cfg.default_history import load_or_create_config
 from claude_cfg.paths import claude_dir
 from claude_cfg.program_name import PROGRAM_NAME_ENV
+from tests.setup_helpers import set_up_default_history
 from tests.sync_helpers import write_files
 
 runner = CliRunner()
@@ -35,7 +35,7 @@ def plugin_name(monkeypatch):
 def two_versions(isolated_home):
     """Version 1 has {"v": 1} and "# a", version 2 has {"v": 2} and "# b"."""
     write_files(claude_dir(), {"settings.json": '{"v": 1}', "CLAUDE.md": "# a"})
-    load_or_create_config()
+    set_up_default_history()
     invoke("save", "one")
     write_files(claude_dir(), {"settings.json": '{"v": 2}', "CLAUDE.md": "# b"})
     invoke("save", "two")

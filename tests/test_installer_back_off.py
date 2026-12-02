@@ -35,6 +35,7 @@ from tests.plugin_fakes import (
     install_environment,
     make_plugin_env,
     run_main,
+    set_up_tool,
 )
 import config_history_process  # noqa: E402
 import config_history_state as state  # noqa: E402
@@ -248,6 +249,7 @@ def test_a_healthy_start_clears_a_failure_an_interrupted_first_save_kept(
 
     judge_exit_codes_as(monkeypatch, windows)
     env, paths = current_plugin
+    set_up_tool(env)
     clock = FakeClock()
     run_main(env, "install", runner=FakeRunner(install_responder(paths, "start")), clock=clock)
     clock.now += 24 * HOUR_SECONDS

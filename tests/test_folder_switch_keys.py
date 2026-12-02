@@ -12,12 +12,21 @@ from typer.testing import CliRunner
 from claude_cfg import config as cfg_mod
 from claude_cfg import history_key_file as key_mod
 from claude_cfg.cli import app, output
-from claude_cfg.default_history import load_or_create_config
 from claude_cfg.history_key_file import read_key, write_new_key_file
 from claude_cfg.passphrase import PASSPHRASE_ENV_VAR
 from claude_cfg.passphrase_verifier import create_verifier
 from claude_cfg.paths import claude_dir, computer_id_file, config_dir, config_file, history_dir, history_key_file
+from tests.setup_helpers import set_up_default_history
 from tests.sync_helpers import read_tree, write_files
+
+
+@pytest.fixture(autouse=True)
+def set_up_default_history_here(isolated_home):
+    """Every test here starts on a computer set up with the default local
+    history, as ``folder use-default`` leaves it: nothing is saved before
+    setup (decision row 34)."""
+    set_up_default_history()
+
 
 runner = CliRunner()
 POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
@@ -49,7 +58,7 @@ def _encryption():
 
 
 def test_use_default_with_no_option_on_the_default_folder_changes_nothing():
-    cfg = load_or_create_config()
+    cfg = set_up_default_history()
     cfg["encryption"] = {"enabled": True, "passphrase": "pw-only-here", "passphrase_verifier": create_verifier("pw-only-here")}
     cfg_mod.save(cfg)
     _save(1, "first")
@@ -124,7 +133,7 @@ def test_turning_encryption_off_keeps_a_configured_key_file_other_than_the_tools
     other_key = tmp_path / "keys" / "other.key"
     other_key.parent.mkdir()
     write_new_key_file(other_key)
-    cfg = load_or_create_config()
+    cfg = set_up_default_history()
     cfg["encryption"] = {"enabled": True, "key_file": str(other_key)}
     cfg_mod.save(cfg)
     _save(1, "first")
@@ -147,7 +156,7 @@ def test_installing_a_key_copy_already_in_place_makes_it_owner_only(tmp_path):
 
 
 def test_turning_encryption_off_on_the_default_folder_keeps_the_passphrase():
-    cfg = load_or_create_config()
+    cfg = set_up_default_history()
     verifier = create_verifier("pw-only-here")
     cfg["encryption"] = {"enabled": True, "passphrase": "pw-only-here", "passphrase_verifier": verifier}
     cfg_mod.save(cfg)

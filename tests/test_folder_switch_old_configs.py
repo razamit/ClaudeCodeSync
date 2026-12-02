@@ -20,13 +20,13 @@ from typer.testing import CliRunner
 from claude_cfg import config as cfg_mod
 from claude_cfg.cli import app, output
 from claude_cfg.config_backup import BACKUP_STEM, ConfigFileBackup
-from claude_cfg.default_history import load_or_create_config
 from claude_cfg.encryption import PassphraseCipher
 from claude_cfg.history_key_file import write_new_key_file
 from claude_cfg.passphrase import PASSPHRASE_ENV_VAR
 from claude_cfg.passphrase_verifier import create_verifier
 from claude_cfg.paths import claude_dir, config_dir, config_file
 from claude_cfg.reading_keys import ReadingKeySources, reading_keys
+from tests.setup_helpers import set_up_default_history
 
 runner = CliRunner()
 PASSPHRASE = "pw-only-here"
@@ -61,7 +61,7 @@ def _encryption():
 
 
 def _with_passphrase(passphrase=PASSPHRASE, saved=True):
-    cfg = load_or_create_config()
+    cfg = set_up_default_history()
     cfg["encryption"] = {"enabled": True, "passphrase_verifier": create_verifier(passphrase)}
     if saved:
         cfg["encryption"]["passphrase"] = passphrase
@@ -160,7 +160,7 @@ def test_the_key_file_named_in_the_old_config_copy_is_found_on_the_way_back(tmp_
     older_key = tmp_path / "keys" / "older.key"
     older_key.parent.mkdir()
     write_new_key_file(older_key)
-    cfg = load_or_create_config()
+    cfg = set_up_default_history()
     cfg["encryption"] = {"enabled": True, "key_file": str(older_key)}
     cfg_mod.save(cfg)
     _save(1, "first")

@@ -10,12 +10,12 @@ from claude_cfg import snapshot as snap
 from claude_cfg.autosave_setup import build_autosave_manager
 from claude_cfg.autosave_manager import AutoSaveOutcome
 from claude_cfg.cli import app, output
-from claude_cfg.default_history import load_or_create_config
 from claude_cfg.history_key_file import read_key, write_new_key_file
 from claude_cfg.other_history import wrong_key_file_message
 from claude_cfg.paths import claude_dir, history_dir, state_file
 from claude_cfg.program_name import PROGRAM_NAME_ENV
 from tests.folder_helpers import save_versions
+from tests.setup_helpers import set_up_default_history
 from tests.sync_helpers import read_tree, write_files
 
 runner = CliRunner()
@@ -76,6 +76,7 @@ def test_dry_run_from_another_computer_writes_nothing(laptop):
 def test_restore_undo_and_the_next_save_stay_coherent(laptop):
     folder, key_file = laptop
     _own_settings()
+    set_up_default_history()
     assert _invoke("save", "mine").exit_code == 0
     state_before = state_file().read_bytes()
     before_folder = read_tree(folder)
@@ -93,7 +94,7 @@ def test_restore_undo_and_the_next_save_stay_coherent(laptop):
     assert state_file().read_bytes() == state_before
 
     assert _invoke("restore", "--from", folder, "--point", "2", "--key-file", key_file).exit_code == 0
-    saved = build_autosave_manager(load_or_create_config()).run()
+    saved = build_autosave_manager(set_up_default_history()).run()
     assert saved.outcome is AutoSaveOutcome.SAVED and saved.snapshot_id == 2
     assert saved.changed_paths == ["settings.json"]
     assert read_tree(folder) == before_folder
@@ -103,7 +104,7 @@ def test_restore_undo_and_the_next_save_stay_coherent(laptop):
 def test_first_restore_on_a_new_computer_becomes_its_first_version(laptop):
     folder, key_file = laptop
     assert _invoke("restore", "--from", folder, "--point", "3", "--key-file", key_file).exit_code == 0
-    saved = build_autosave_manager(load_or_create_config()).run()
+    saved = build_autosave_manager(set_up_default_history()).run()
     assert saved.outcome is AutoSaveOutcome.SAVED and saved.first_version
 
 
@@ -177,6 +178,7 @@ def test_a_plain_version_planted_in_an_encrypted_history_is_refused(laptop, tmp_
 
 def test_from_this_computers_own_history_is_the_same_as_leaving_it_out():
     write_files(claude_dir(), {"settings.json": '{"v": 1}'})
+    set_up_default_history()
     assert _invoke("save", "mine").exit_code == 0
     own = _invoke("history", "--from", history_dir())
     assert own.exit_code == 0, own.output

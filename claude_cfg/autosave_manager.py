@@ -55,6 +55,9 @@ class AutoSaveResult:
     changed_paths: List[str] = field(default_factory=list)
     first_version: bool = False
     snapshot_id: Optional[int] = None
+    # Saved with no record of the last version on this computer while the
+    # history already held versions: every file, not the first version.
+    full_copy: bool = False
     # The newest version older than the one just saved, to go back to.
     previous_id: Optional[int] = None
     pruned_count: int = 0
@@ -76,6 +79,10 @@ class AutoSaveActions:
     # Whether this tool folder was copied from another computer and saves to
     # a chosen folder, so a save would write into that computer's history.
     settings_copied: Callable[[], bool] = lambda: False
+    # Whether the history already holds a version. Asked only when there is
+    # no record of the last saved version, so a full copy saved into a
+    # history that holds versions is not called the first version.
+    has_saved_versions: Callable[[], bool] = lambda: False
 
 
 def error_reason(error: BaseException) -> str:
@@ -122,17 +129,32 @@ class AutoSaveManager:
                 AutoSaveOutcome.NO_PASSPHRASE, changed_paths=list(report.changed_paths),
                 first_version=report.first_version,
             )
+        return self._save(report)
+
+    def _save(self, report: ChangeReport) -> AutoSaveResult:
+        full_copy = report.first_version and self._has_saved_versions_quietly()
+        first_version = report.first_version and not full_copy
         new_id = self._actions.save_snapshot(
-            autosave_message(report.changed_paths, report.first_version)
+            autosave_message(report.changed_paths, first_version, full_copy)
         )
         return AutoSaveResult(
             AutoSaveOutcome.SAVED,
             changed_paths=list(report.changed_paths),
-            first_version=report.first_version,
+            first_version=first_version,
             snapshot_id=new_id,
+            full_copy=full_copy,
             pruned_count=self._prune_quietly(),
             previous_id=self._previous_quietly(new_id),
         )
+
+    def _has_saved_versions_quietly(self) -> bool:
+        """A history that cannot be listed may hold versions, so the save is
+        then called a full copy of the settings, which is true either way;
+        "the first version" would be untrue over versions already saved."""
+        try:
+            return self._actions.has_saved_versions()
+        except Exception:  # noqa: BLE001
+            return True
 
     def _prune_quietly(self) -> int:
         """A failed prune never undoes a save; it is tried again next time."""

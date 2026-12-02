@@ -33,6 +33,14 @@ FRAGMENT_SITUATIONS = {
     "This key file does not open": (situations.list_with_wrong_key_file, 1),
     "is not encrypted although other versions there are": (situations.plain_version_in_encrypted_history, 1),
     "Kept": (situations.preview_keeping_files_of_this_computer, 0),
+    "Saved version": (situations.first_setup_on_drive, 0),
+    "Kept the": (situations.set_up_again_in_the_same_folder, 0),
+    "Moved the": (situations.earlier_versions_moved_on_setup_in_the_own_folder, 0),
+    "Encrypted with a new key file:": (situations.first_setup_on_drive, 0),
+    "Encrypted with the key file:": (situations.set_up_again_in_the_same_folder, 0),
+    "is inside the tool's own folder": (situations.own_folder_chosen_after_restoring_from_moved_versions, 1),
+    "could not be moved aside": (situations.earlier_history_that_cannot_be_moved, 1),
+    "config-history has not finished installing": (situations.command_before_the_install_finished, 1),
 }
 
 
@@ -118,3 +126,50 @@ def test_automatic_saving_keeps_its_setting_and_a_backend_replacement_turns_it_o
     assert "Automatic saving is off." in ran.text, ran.output
     ran = situations.backend_replaced(world)
     assert "Automatic saving is on." in ran.text, ran.output
+
+
+def test_a_computer_set_up_again_finds_its_own_history_in_the_scan(world):
+    """Step 7 tells a computer that is not set up whether its versions in the
+    folder are kept, from `this_computer` in the scan."""
+    situations.set_up_again_in_the_same_folder(world)
+    world.forget_setup()
+    found = world.run("folder", "scan", world.drive, "--json").json()["histories"]
+    assert [history["this_computer"] for history in found] == [True]
+
+
+def test_the_moved_earlier_versions_can_be_restored_through_the_restore_choice(world):
+    """Step 10 says the setup's restore choice reaches the folder the output
+    names: step 3 scans it, step 4 recommends its parent, whose scan lists
+    it, and step 5 lists and previews its versions."""
+    ran = situations.earlier_versions_moved_on_setup_in_the_own_folder(world)
+    moved = next(line for line in ran.output.splitlines() if "Moved the" in line).split(" to ")[1].split(". ")[0]
+    scanned = world.run("folder", "scan", moved, "--json").json()
+    parent = scanned["parent_hint"]
+    [history] = world.run("folder", "scan", parent, "--json").json()["histories"]
+    assert history["path"] == moved and history["versions"] == 2
+    assert '"second"' in world.run("history", "--from", moved).text
+    preview = world.run("restore", "--dry-run", "--from", moved, "--point", "2")
+    assert preview.exit_code == 0, preview.output
+
+
+def test_a_setup_in_the_drive_also_says_where_the_earlier_versions_were_moved(world):
+    """Step 8 reports the "Moved the" line too (decision row 38 point 1)."""
+    ran = situations.earlier_versions_moved_on_setup_in_the_drive(world)
+    assert ran.exit_code == 0 and "Moved the 2 earlier version(s) on this computer to " in ran.text, ran.output
+
+
+def test_nothing_was_switched_also_follows_a_setup_again_that_saved_elsewhere(world):
+    """The second way the skill's handler names for this refusal."""
+    ran = situations.set_up_again_elsewhere_then_back_to_the_drive(world)
+    assert ran.exit_code == 1 and "Nothing was copied and nothing was switched" in ran.text, ran.output
+
+
+def test_after_going_back_to_the_default_folder_from_a_setup_in_the_drive_that_refusal_is_not_reached(world):
+    """Decision row 38 point 1: the default folder is empty after any setup,
+    so going back from the drive works, and so does returning to it."""
+    situations.earlier_versions_moved_on_setup_in_the_drive(world)
+    world.save("e-3", "third, on the drive")
+    ran = world.run("folder", "use-default")
+    assert ran.exit_code == 0 and "Copied 2 version(s)." in ran.text, ran.output
+    ran = world.run("folder", "use", world.drive, "--encrypt")
+    assert ran.exit_code == 0, ran.output

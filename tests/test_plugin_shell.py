@@ -200,7 +200,7 @@ def test_wrapper_ignores_a_relative_tool_home(shell, sandbox, tmp_path, configur
     env = dict(sandbox["env"], CLAUDE_CFG_HOME=configured)
     result = run_script(shell, sandbox["root"] / "bin" / WRAPPER.name, ["list"], env, cwd=project)
     assert result.returncode == 1
-    assert "still setting up" in result.stderr and "ARG=" not in result.stdout
+    assert "has not finished installing" in result.stderr and "ARG=" not in result.stdout
 
 
 @pytest.mark.parametrize("shell", SHELLS)
@@ -214,8 +214,29 @@ def test_wrapper_without_environment_explains_and_exits_1(shell, sandbox, pointe
     assert result.returncode == 1
     output = (result.stdout + result.stderr).strip().splitlines()
     assert len(output) == 1
-    assert "still setting up or was not set up" in output[0]
-    assert "Start a new Claude Code session" in output[0]
+    assert output[0] == (
+        "config-history has not finished installing. Start a new Claude Code session and try again."
+    ), "installing, never the user's setup (decision row 35); only a session start starts an install"
+
+
+@pytest.mark.parametrize("skill", ["setup", "history", "restore", "undo"])
+def test_each_skill_waits_for_the_wrappers_own_install_line(skill):
+    """The wrapper's line is read as text, so every skill can rely on its start."""
+    wrapper_text = WRAPPER.read_text(encoding="utf-8")
+    assert '"config-history has not finished installing. Start a new Claude Code session' in wrapper_text
+    skill_text = (REPO_ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+    assert '"config-history has not finished installing"' in skill_text
+    assert "still installing" not in skill_text and "about a minute" not in skill_text
+    assert "keeps trying in the background" not in skill_text, "only a session start starts an install"
+
+
+@pytest.mark.parametrize("skill", ["history", "restore"])
+def test_the_not_set_up_line_of_a_skill_holds_with_earlier_versions(skill):
+    """Versions an earlier setup left can still be on the computer, so the
+    skill says that nothing is being saved, not that nothing was saved."""
+    skill_text = (REPO_ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+    assert "nothing is being saved on this computer until it is set up" in skill_text
+    assert "nothing has been saved" not in skill_text and "saved no versions" not in skill_text
 
 
 @pytest.mark.parametrize("path", [WRAPPER, LAUNCHER])

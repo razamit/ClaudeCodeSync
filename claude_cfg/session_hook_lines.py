@@ -71,10 +71,13 @@ def _saved_line(result: AutoSaveResult, wording: CommandWording) -> str:
     if result.first_version:
         return f"{name}: saved version {result.snapshot_id}, the first version of your settings."
     changed = result.changed_paths
-    line = (
-        f"{name}: saved version {result.snapshot_id} "
-        f"({count_text(len(changed))} changed: {file_list_text(changed)})."
-    )
+    if result.full_copy:
+        line = f"{name}: saved version {result.snapshot_id}, a full copy of your settings."
+    else:
+        line = (
+            f"{name}: saved version {result.snapshot_id} "
+            f"({count_text(len(changed))} changed: {file_list_text(changed)})."
+        )
     if result.previous_id is not None:
         line += f" {wording.go_back_text(result.previous_id)}"
     return line

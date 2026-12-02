@@ -40,6 +40,7 @@ def config_set(
     value: str = typer.Argument(..., help="New value"),
 ) -> None:
     """Set a config value."""
+    load_config_or_exit()  # before setup there is no config to change
     cfg_mod.set_value(key, value)
     leaf = key.rsplit(".", 1)[-1]
     shown = "***" if cfg_mod.is_masked_key(leaf) else value

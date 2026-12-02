@@ -40,4 +40,8 @@ Every question you ask in these steps offers "Cancel, restore nothing" as its la
    If the user declines the permission prompt, stop.
 7. Tell the user what was restored, that they need to restart Claude Code so the restored settings load, and that `/config-history:undo` reverts this restore.
 
+If a command says config-history is not set up yet, nothing is being saved on this computer until it is set up. Tell the user that in plain words, and that they can type `/config-history:setup` to set it up, which can also restore settings from a history in a folder, such as on a new computer. Run nothing else.
+
+If a command prints "config-history has not finished installing", the plugin has not finished installing on this computer. Tell the user that, and that they can start a new Claude Code session and try again. Run nothing else.
+
 If a command fails, show its output and stop. Run no other commands.

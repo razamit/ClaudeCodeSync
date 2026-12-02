@@ -36,7 +36,7 @@ from claude_cfg.providers.base import StorageProvider
 
 
 def init_command() -> None:
-    """Choose where versions are stored. Optional: without it, they stay on this machine."""
+    """Set up a backend to save versions to, such as one several computers share. Automatic saving stays off."""
     console.print(f"[bold]{escape(command_hint('init'))}[/bold]\n")
     _mention_existing_history()
     storage = prompt_backend_choice()

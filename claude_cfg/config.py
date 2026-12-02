@@ -104,8 +104,9 @@ def backups_keep_count(cfg: dict) -> int:
         return DEFAULT_BACKUPS_KEEP
 
 
-# Set on the config written automatically on first use (local history, no
-# setup). ``init`` writes a config without it.
+# Set on the config ``folder use-default`` and ``folder use`` write: a history
+# of this computer's own, in the tool's folder or a chosen folder, with
+# automatic saving. ``init`` writes a config without it.
 AUTOMATIC_DEFAULT_KEY = "automatic_default"
 AUTOSAVE_KEY = "autosave"
 DEFAULT_AUTOSAVE_KEEP = 50

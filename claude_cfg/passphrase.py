@@ -10,6 +10,7 @@ from claude_cfg.errors import PassphraseMismatchError, PassphraseUnavailableErro
 from claude_cfg.history_key_file import read_private_key
 from claude_cfg.passphrase_verifier import VERIFIER_KEY, verifier_matches
 from claude_cfg.program_name import terminal_command_text, uses_slash_commands
+from claude_cfg.setup_gate import is_set_up
 
 PASSPHRASE_ENV_VAR = "CLAUDE_CFG_PASSPHRASE"
 
@@ -23,12 +24,20 @@ def mismatch_message() -> str:
 
 def unavailable_message() -> str:
     """No passphrase and no one to type it. Inside the plugin the command
-    itself cannot run in a terminal, so that way is left out."""
+    itself cannot run in a terminal, so that way is left out. Before setup
+    ``config encrypt`` is refused, so the message names ``--key-file``,
+    which the commands that read a history before setup take."""
     message = (
         "This snapshot is encrypted and no passphrase is available. "
-        f"Set the {PASSPHRASE_ENV_VAR} environment variable, save one with "
-        f"{terminal_command_text('config encrypt')}"
+        f"Set the {PASSPHRASE_ENV_VAR} environment variable"
     )
+    if not is_set_up():
+        if uses_slash_commands():
+            return message + (
+                ", or ask Claude to use a copy of its key file (it adds `--key-file <copy>` to the command)."
+            )
+        return message + ", give a copy of its key file with --key-file, or run the command in a terminal."
+    message += f", save one with {terminal_command_text('config encrypt')}"
     if uses_slash_commands():
         return message + "."
     return message + ", or run the command in a terminal."

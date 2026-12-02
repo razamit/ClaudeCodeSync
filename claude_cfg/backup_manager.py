@@ -14,7 +14,6 @@ the next undo again and is never pruned, since its manifest is the only copy
 of the previous server definitions.
 """
 
-import os
 import re
 import shutil
 from dataclasses import asdict, dataclass, field
@@ -25,7 +24,7 @@ from typing import Callable, Optional
 from claude_cfg.errors import NothingToUndoError
 from claude_cfg.external_members import is_external_member
 from claude_cfg.mcp_server_sync import McpBackupRecord
-from claude_cfg.private_file import read_json_or_none, write_private_json
+from claude_cfg.private_file import make_private_dirs, make_private_folder, read_json_or_none, write_private_json
 from claude_cfg.restore_plan import RestorePlan
 from claude_cfg.snapshot_index import SnapshotEntry
 from claude_cfg.content_hashing import sha256_hex
@@ -33,7 +32,6 @@ from claude_cfg.sync_state import utc_now_text
 from claude_cfg.volatile_values import stable_values_hash
 
 MANIFEST_NAME = "backup-manifest.json"
-PRIVATE_FOLDER_MODE = 0o700
 FILES_FOLDER = "files"
 DEFAULT_KEEP = 10
 NOTHING_TO_UNDO_MESSAGE = "There is no pull to undo."
@@ -115,17 +113,6 @@ class BackupRecord:
     @property
     def files_dir(self) -> Path:
         return self.path / FILES_FOLDER
-
-
-def make_private_folder(folder: Path) -> None:
-    """Create ``folder`` (and parents) and make it owner-only on POSIX.
-
-    Backups hold copies of config files and MCP definitions, so their folders
-    are 0700 whatever the umask is.
-    """
-    folder.mkdir(parents=True, exist_ok=True, mode=PRIVATE_FOLDER_MODE)
-    if os.name != "nt":
-        os.chmod(folder, PRIVATE_FOLDER_MODE)
 
 
 def has_part_to_undo(record: BackupRecord) -> bool:
@@ -304,5 +291,5 @@ class BackupManager:
     @staticmethod
     def _copy_into(source: Path, destination: Path) -> None:
         """Copy bytes and permission bits, so undo can put both back."""
-        destination.parent.mkdir(parents=True, exist_ok=True, mode=PRIVATE_FOLDER_MODE)
+        make_private_dirs(destination.parent)
         shutil.copy2(source, destination)

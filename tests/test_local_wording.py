@@ -13,9 +13,9 @@ from claude_cfg import config as cfg_mod
 from claude_cfg import pull_summary
 from claude_cfg.cli import app, output
 from claude_cfg.command_wording import wording_for
-from claude_cfg.default_history import load_or_create_config
 from claude_cfg.paths import claude_dir
 from claude_cfg.program_name import PROGRAM_NAME_ENV
+from tests.setup_helpers import set_up_default_history
 from tests.sync_helpers import write_files
 
 runner = CliRunner()
@@ -30,7 +30,7 @@ def wide_console(monkeypatch):
 @pytest.fixture
 def local_history(isolated_home):
     write_files(claude_dir(), {"settings.json": '{"a": 1}', "CLAUDE.md": "# rules"})
-    return load_or_create_config()
+    return set_up_default_history()
 
 
 @pytest.fixture

@@ -7,7 +7,6 @@ import typer
 
 from claude_cfg import core
 from claude_cfg.cli.command_context import (
-    load_config_or_exit,
     passphrase_prompt_pausing,
     reported_errors,
 )
@@ -15,6 +14,7 @@ from claude_cfg.cli.file_list_output import print_file_group
 from claude_cfg.cli.other_history_options import (
     FROM_KEY_FILE_OPTION,
     FROM_OPTION,
+    config_for_reading,
     other_history_from,
     print_reading_line,
     print_restored_from_line,
@@ -134,7 +134,7 @@ def pull_command(
     _reject_point_and_key(point, key)
     with reported_errors():
         selection = RestoreSelection.from_values(only, exact)
-    cfg = load_config_or_exit()
+    cfg = config_for_reading(from_folder, key_file)
     with reported_errors():
         other = other_history_from(cfg, from_folder, key_file)
         prepared = _prepare(cfg, point, key, exact, allow_plain, selection, other)
@@ -160,7 +160,7 @@ def diff_command(
 ) -> None:
     """Compare ~/.claude/ with a snapshot (the latest by default). Writes nothing."""
     _reject_point_and_key(point, key)
-    cfg = load_config_or_exit()
+    cfg = config_for_reading(from_folder, key_file)
     with reported_errors():
         other = other_history_from(cfg, from_folder, key_file)
         prepared = _prepare(cfg, point, key, exact=False, allow_plain=allow_plain, other=other)

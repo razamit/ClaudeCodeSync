@@ -13,11 +13,20 @@ from typer.testing import CliRunner
 
 from claude_cfg import config as cfg_mod
 from claude_cfg.cli import app, output
-from claude_cfg.default_history import load_or_create_config
 from claude_cfg.history_key_file import write_new_key_file
 from claude_cfg.passphrase import PASSPHRASE_ENV_VAR
 from claude_cfg.passphrase_verifier import create_verifier
 from claude_cfg.paths import claude_dir, computer_id_file, config_dir, config_file, history_dir, history_key_file
+from tests.setup_helpers import set_up_default_history
+
+
+@pytest.fixture(autouse=True)
+def set_up_default_history_here(isolated_home):
+    """Every test here starts on a computer set up with the default local
+    history, as ``folder use-default`` leaves it: nothing is saved before
+    setup (decision row 34)."""
+    set_up_default_history()
+
 
 runner = CliRunner()
 SAVED_PASSPHRASE = "pw-only-here"
@@ -60,7 +69,7 @@ def _local_path():
 
 
 def _with_passphrase(passphrase=SAVED_PASSPHRASE, saved=True):
-    cfg = load_or_create_config()
+    cfg = set_up_default_history()
     cfg["encryption"] = {"enabled": True, "passphrase_verifier": create_verifier(passphrase)}
     if saved:
         cfg["encryption"]["passphrase"] = passphrase
@@ -102,7 +111,7 @@ def test_dropping_a_key_file_other_than_the_tools_keeps_a_copy(tmp_path):
     other_key = tmp_path / "keys" / "older.key"
     other_key.parent.mkdir()
     write_new_key_file(other_key)
-    cfg = load_or_create_config()
+    cfg = set_up_default_history()
     cfg["encryption"] = {"enabled": True, "key_file": str(other_key)}
     cfg_mod.save(cfg)
     _save(1, "first")

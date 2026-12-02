@@ -75,6 +75,11 @@ class BootstrapPaths:
     def manifest_file(self) -> str:
         return os.path.join(self.plugin_root, ".claude-plugin", "plugin.json")
 
+    @property
+    def tool_config_file(self) -> str:
+        """The tool's config, which exists once the user has set it up."""
+        return os.path.join(self.tool_home, "config.json")
+
 
 def is_absolute_path(path: str) -> bool:
     """True for a POSIX absolute path or a Windows drive or UNC path.
@@ -98,6 +103,12 @@ def resolve_tool_home(env: Mapping[str, str]) -> str:
     if configured and is_absolute_path(configured):
         return configured
     return os.path.join(home, ".claude-cfg")
+
+
+def tool_is_set_up(paths: BootstrapPaths) -> bool:
+    """True when the tool's config exists: the user has set it up, and only
+    then does the tool save anything (decision row 34)."""
+    return os.path.exists(paths.tool_config_file)
 
 
 def resolve_paths(

@@ -87,5 +87,6 @@ def build_autosave_manager(
         previous_snapshot_id=previous_snapshot_id,
         storage_problem=lambda: folder_problem(cfg),
         settings_copied=lambda: build_machine_binding().check_before_save(cfg),
+        has_saved_versions=lambda: bool(store().list_entries()),
     )
     return AutoSaveManager(actions, lock or ExclusiveFileLock(autosave_lock_file()))

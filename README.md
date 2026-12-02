@@ -9,7 +9,7 @@
 
 Your Claude Code settings, skills, commands and instructions change over time. Sometimes you change them, sometimes a tool does, sometimes it is an accident. Claude Code keeps no history of those files, so when something breaks there is nothing to go back to.
 
-The `config-history` plugin fixes that. It saves a new version of your config whenever a session starts or ends and something changed, and it gives you commands to see what changed and to go back. It needs no setup and keeps the history on your machine. If you want a backup, you can choose a folder for it instead, such as one that Google Drive syncs, and use that folder to set up a new computer.
+The `config-history` plugin fixes that. Once you set it up, it saves a new version of your config whenever a session starts or ends and something changed, and it gives you commands to see what changed and to go back. Setup is one command, `/config-history:setup`, which asks where to save: in the plugin's own folder on your machine, or in a folder you choose, such as one that Google Drive syncs. That folder also lets you set up a new computer.
 
 - [Install the plugin](#install-the-plugin)
 - [What it does](#what-it-does)
@@ -33,7 +33,9 @@ Inside a Claude Code session, the same two steps are `/plugin marketplace add ra
 
 **Requirement:** Python 3.9 or later on your machine. macOS ships 3.9, so a Mac needs nothing extra. If the plugin finds no suitable Python, it shows a notice at session start and stays inactive.
 
-**There is no setup step.** The first time a session starts with the plugin enabled, it builds a private Python environment in the plugin's own data folder, in the background, using the Python already on your machine. It shows one line, "config-history is setting up for first use (about a minute)", and does not hold the session up. When the build finishes it saves your first version. Nothing is installed into your global Python packages.
+The first time a session starts with the plugin enabled, it installs itself: it builds a private Python environment in the plugin's own data folder, in the background, using the Python already on your machine. It shows one line, "config-history is installing for first use (about a minute)", and does not hold the session up. Nothing is installed into your global Python packages.
+
+**Then set it up.** Once the install has finished, type `/config-history:setup` once and choose where to save: in the plugin's own folder on this computer, or in a folder you choose, such as a Google Drive folder that gets backed up. Setup saves the first version of your settings right away. If an earlier setup left versions on this computer, setup starts a new history and keeps the old one, without opening any of its files. Whichever folder you choose, it moves the old versions to a folder beside the plugin's own history, `~/.claude-cfg/history-earlier-<date>-<time>`, and the output names it. An old history that cannot be read is moved the same way. To restore from them later, type `/config-history:setup`, choose to restore settings from a history in a folder, and give that folder's path. Versions this computer saved before in its subfolder of the folder you choose stay there, and setup saves a full copy of your settings after them. Setup does not depend on being able to read them. Nothing is saved until you set it up. Until then, session start shows one line, at most once a day: "config-history is installed but not set up, so nothing is saved. Type /config-history:setup to choose where to save your history."
 
 The build needs an internet connection once. It installs the tool's three dependencies (`typer`, `rich` and `cryptography`) from PyPI, and it does the same again after a plugin update. After that the plugin works offline.
 
@@ -43,7 +45,7 @@ Tested on macOS so far. See [PORTABILITY.md](PORTABILITY.md) for what that means
 
 ## What it does
 
-At the start and at the end of a Claude Code session, the plugin compares your tracked config files with the last saved version. If something changed, it saves a new version. If nothing changed, it does nothing and shows nothing.
+Once it is set up, at the start and at the end of a Claude Code session, the plugin compares your tracked config files with the last saved version. If something changed, it saves a new version. If nothing changed, it does nothing and shows nothing.
 
 When a save happens at session start, you see one line:
 
@@ -53,7 +55,7 @@ config-history: saved version 2 (2 files changed: settings.json, skills/demo/SKI
 
 The notice goes to you and does not enter Claude's context. We checked this in a test session. A save at session end shows nothing.
 
-- **Where the history lives:** `~/.claude-cfg/history/`, in a folder only you can read (mode 700, files 600 on macOS and Linux). It is local and not encrypted by default. To keep it in a folder you choose, such as a Google Drive folder that gets backed up, type `/config-history:setup` (see [Choose where the history is saved](#choose-where-the-history-is-saved)).
+- **Where the history lives:** where you chose in `/config-history:setup`. The plugin's own folder is `~/.claude-cfg/history/`, a folder only you can read (mode 700, files 600 on macOS and Linux). It is on this computer only and not encrypted. A folder you choose, such as a Google Drive folder that gets backed up, can be encrypted (see [Choose where the history is saved](#choose-where-the-history-is-saved)).
 - **How many versions are kept:** the newest 50 automatic versions. When a new one is saved, the oldest automatic ones beyond 50 are deleted. A version you save yourself (ask Claude to "save my settings as before cleanup", or type `/config-history:history save before cleanup`) is never deleted. To keep a different number, ask Claude to run `config-history config autosave --keep 100`, for example.
 - **What is tracked:** `settings.json`, `CLAUDE.md`, and your `commands/`, `skills/`, `agents/`, `plugins/`, `themes/`, `rules/`, `output-styles/` and `workflows/` folders, plus `keybindings.json`. See [What gets tracked](#what-gets-tracked) for the full rules and what is never captured.
 
@@ -81,7 +83,7 @@ The plugin has four skills:
 | `/config-history:restore [version or description]` | Walks you through going back: pick a version, see what would change, restore all of it or only some files |
 | `/config-history:undo` | Reverts the most recent restore. It never goes further back unless you ask for that and confirm |
 | `/config-history:history [question]` | Answers questions about the history, lists versions, and saves one when you ask. Claude may also use it by itself when you ask what changed |
-| `/config-history:setup [folder or "new computer"]` | Chooses where the history is saved, such as a Google Drive folder, or sets up a new computer from a history in such a folder |
+| `/config-history:setup [folder or "new computer"]` | Sets the plugin up: chooses where the history is saved, in the plugin's own folder or a folder such as a Google Drive folder, or sets up a new computer from a history in such a folder |
 
 `restore`, `undo` and `setup` run only when you type them. `setup` runs only `folder show` without a prompt, which reads where the history is saved and changes nothing. Nothing that changes your config runs without a permission prompt: listing versions, comparing and the restore preview do not ask, the real restore and the undo always do. The `history` skill runs `history`, `list`, `diff`, `status` and `save` without a prompt only exactly as written; with anything after them, such as a save label or `--limit 30`, Claude Code asks first. When Claude starts the `history` skill by itself from a plain question, Claude Code asks once whether to run the skill; typing `/config-history:history` does not ask.
 
@@ -97,13 +99,13 @@ Credentials are never captured, so a restore does not change your sign-in.
 
 ## Choose where the history is saved
 
-By default the history stays on your machine, so it is lost with the machine. To keep it in a folder that gets backed up, such as a Google Drive folder, type `/config-history:setup` and choose to save the history to a folder. Each computer gets its own subfolder there, encryption is offered and recommended, and nothing changes before you say yes. See [HISTORY-FOLDER.md](HISTORY-FOLDER.md) for how it works: the key file and how to keep a copy of it, what stays readable, going back to the default folder, and what a synced folder can and cannot do.
+In the plugin's own folder the history stays on your machine, so it is lost with the machine. To keep it in a folder that gets backed up, such as a Google Drive folder, type `/config-history:setup` and choose to save the history to a folder, at first setup or later. Each computer gets its own subfolder there, encryption is offered and recommended, and nothing changes before you say yes. See [HISTORY-FOLDER.md](HISTORY-FOLDER.md) for how it works: the key file and how to keep a copy of it, what stays readable, going back to the default folder, and what a synced folder can and cannot do.
 
 ---
 
 ## Set up a new computer
 
-On the new computer, install the plugin, make sure the folder is synced there, and if the history is encrypted, have your copy of the old computer's key file at hand. Then type `/config-history:setup new computer`. Claude lists the histories in the folder, restores the version you pick after a clear yes, and offers to have this computer save its own history there too. [HISTORY-FOLDER.md](HISTORY-FOLDER.md#set-up-a-new-computer) has the steps, what a restore does not bring, and what happens after Migration Assistant, a backup restore or a disk clone.
+On the new computer, install the plugin, make sure the folder is synced there, and if the history is encrypted, have your copy of the old computer's key file at hand. Then type `/config-history:setup new computer`. The new computer does not need to be set up first. Claude lists the histories in the folder, restores the version you pick after a clear yes, and offers to have this computer save its own history there too. [HISTORY-FOLDER.md](HISTORY-FOLDER.md#set-up-a-new-computer) has the steps, what a restore does not bring, and what happens after Migration Assistant, a backup restore or a disk clone.
 
 ---
 
@@ -120,7 +122,7 @@ Claude Code's install screen tells you that a plugin has hooks. It does not tell
 
 The bootstrap does one of two things:
 
-- If the private environment is built and matches this plugin version, it runs `python -m claude_cfg session-hook start` (or `end`) from that environment. This is the save described above.
+- If the private environment is built and matches this plugin version, it runs `python -m claude_cfg session-hook start` (or `end`) from that environment. This is the save described above. Before you have set the plugin up it saves nothing, and session start shows the "not set up" line at most once a day.
 - If not, it starts the environment build in the background and shows one notice. The build copies the plugin's own folder to a temporary folder, creates a new virtual environment beside the current one, installs the package from that copy with `pip` (or `uv` when it is on your `PATH`), then deletes the temporary copy. The install uses the exact dependency versions in `scripts/plugin-constraints.txt`, which are updated with each release. After a plugin update the existing environment keeps saving until the new one is ready, and the switch happens only after a successful build and a check that the new environment can start the tool. A failed build is deleted and logged, retried after an hour (then 2, 4 and so on, up to once a day), and reported at most once a day. If the environment in use stops starting, for example after the Python it was built from was replaced by another version, the next session start rebuilds it the same way and says so, at most once a day.
 
 **What it reads.** The tracked files under `~/.claude` (or the folder `CLAUDE_CONFIG_DIR` names): the list in [What gets tracked](#what-gets-tracked), plus the scripts and Markdown files under `~/.claude` that a tracked file refers to, such as a status-line script (see [What gets tracked](#what-gets-tracked) for the exact rule). It hashes them to see whether anything changed. It does not read your prompts, your conversations or your project files. The `projects/` folder, where Claude Code keeps transcripts, is excluded.
@@ -129,7 +131,7 @@ The bootstrap does one of two things:
 
 - `~/.claude-cfg/history/`: the saved versions, one zip file per version, plus an `index.json`. If you chose a folder with `/config-history:setup`, new versions go to this computer's subfolder of that folder instead.
 - `~/.claude-cfg/machine-fingerprint`, `computer-id` and `history-folder.key`: a hash of this machine's identifier, which tells this computer apart from a copy of the folder (see [SECURITY.md](SECURITY.md)); this computer's id, which names its subfolder in a chosen folder; and the key file, only when you chose encryption. The key file is owner-only and never leaves this folder.
-- `~/.claude-cfg/config.json`, `state.json` and `autosave.lock`: the tool's settings (written on first run), a record of the last saved version with file hashes, and a lock so two sessions never save at once.
+- `~/.claude-cfg/config.json`, `state.json` and `autosave.lock`: the tool's settings (written when you set it up), a record of the last saved version with file hashes, and a lock so two sessions never save at once.
 - `~/.claude-cfg/plugin-python`: a one-line file holding the path of the private environment's Python, which the `config-history` command reads.
 - `~/.claude-cfg/backups/`: copies of the files a restore replaces, kept for the newest 10 restores. Written only when you restore.
 - The plugin's data folder (Claude Code sets its path in `CLAUDE_PLUGIN_DATA`): the private environment, and a small install marker, lock, status file and `install.log`. The log holds the output of the environment build.
@@ -200,7 +202,7 @@ Credentials never sync. After restoring a snapshot taken on another machine, run
 >
 > The exclusion list keeps snapshots small and keeps your Claude login file out. It does not make a snapshot safe to share. `settings.json` can hold API keys and tokens, and `claude-cfg` does not scan or redact file contents. If you turn on MCP server sync, MCP definitions with their tokens go in too.
 >
-> Encryption is available and recommended: see below. With it off, snapshots are plain zips. The plugin's local history is like that by default: owner-only on your machine, not encrypted. For a sync backend, push only to one that only you can read (your own bucket, a Gist, an SSH server you own). Never use a public bucket.
+> Encryption is available and recommended: see below. With it off, snapshots are plain zips. The plugin's own folder on this computer, one of the choices in `/config-history:setup`, is like that: owner-only on your machine, not encrypted. For a sync backend, push only to one that only you can read (your own bucket, a Gist, an SSH server you own). Never use a public bucket.
 >
 > The `sftp` backend uses trust-on-first-use for host keys. That is fine for hosts you own on trusted networks, but the first connection can be intercepted on a hostile one.
 
@@ -214,7 +216,7 @@ The plugin keeps each computer's history apart, even in a chosen folder (see [Ch
 
 The CLI and the plugin share one engine and one folder, `~/.claude-cfg/`. The CLI also works on its own, without the plugin.
 
-**What `init` changes.** Without `init`, the CLI behaves like the plugin: versions go to the local history and auto-save is on. `claude-cfg init` replaces that with a backend you pick. It leaves auto-save off, because saving to a shared backend on every change should be your call. Turn it on with `claude-cfg config autosave --enable`. The local history you had stays where it is; `init` tells you so, and to keep adding to it, choose the `local` backend and enter that folder (`~/.claude-cfg/history`).
+**What `init` changes.** The CLI follows the same rule as the plugin: nothing is saved until you set it up. `claude-cfg folder use-default` saves in the local history with auto-save on, as the plugin's own folder does, and `claude-cfg folder use FOLDER` saves in a folder you choose. `claude-cfg init` sets up a backend you pick instead. It leaves auto-save off, because saving to a shared backend on every change should be your call. Turn it on with `claude-cfg config autosave --enable`. The local history you had stays where it is; `init` tells you so, and to keep adding to it, choose the `local` backend and enter that folder (`~/.claude-cfg/history`).
 
 With a backend set up, the session-start hook also checks it. If the backend has a snapshot newer than this machine's last sync, it prints a notice, and it holds auto-save until you run `restore` or `save`, so a new automatic version never buries the newer snapshot. If you turn auto-save on for a backend, the oldest automatic versions are deleted from it once there are more than 50 (change that with `config autosave --keep`). Versions saved by hand are never deleted.
 
@@ -273,7 +275,7 @@ claude-cfg restore --point 3  # restore a specific snapshot
 
 | Command | What it does |
 | ------- | ------------ |
-| `claude-cfg init` | Optional setup: pick a backend, choose encryption, save config, then push the first snapshot or restore an existing one |
+| `claude-cfg init` | Set up with a backend: pick one, choose encryption, save config, then push the first snapshot or restore an existing one. `folder use-default` and `folder use` are the other two ways to set up |
 | `claude-cfg push [message]` (alias `save`) | Snapshot the current `~/.claude/` and store it |
 | `claude-cfg list [--limit N] [--keys]` (alias `history`) | Show the snapshots, newest first. For a sync backend: ID, time, message, machine and whether each is encrypted. For the local history (and in the plugin): Version, When and What changed, 10 at a time. `--limit N` shows at most N and the list says how many older ones exist. `--keys` adds the object key |
 | `claude-cfg pull [--point N] [--key KEY]` (alias `restore`) | Restore the latest snapshot, snapshot `#N`, or the one with an exact object key |
@@ -294,8 +296,8 @@ claude-cfg restore --point 3  # restore a specific snapshot
 | `claude-cfg config autosave [--enable\|--disable] [--keep N]` | Show, enable or disable auto-save, and set how many automatic versions to keep (default 50) |
 | `claude-cfg folder show [--json]` | Show where this computer's history is saved, whether it is encrypted, the key file's path and the number of versions. Changes nothing |
 | `claude-cfg folder scan FOLDER [--json]` | List the histories in a folder, one per computer. Changes nothing and creates nothing |
-| `claude-cfg folder use FOLDER --encrypt\|--no-encrypt\|--key-file FILE` | Save this computer's history in its own subfolder of an existing FOLDER, copying the versions saved so far. Give exactly one of the three. Automatic saving keeps its setting. `--replace-backend` replaces a backend set up with `init` and turns automatic saving on |
-| `claude-cfg folder use-default [--no-copy]` | Go back to the default local folder, copying the versions back. `--no-copy` switches without copying, for when the chosen folder is gone for good; the versions stay there |
+| `claude-cfg folder use FOLDER --encrypt\|--no-encrypt\|--key-file FILE` | Save this computer's history in its own subfolder of an existing FOLDER, copying the versions saved so far. Give exactly one of the three. Automatic saving keeps its setting. `--replace-backend` replaces a backend set up with `init` and turns automatic saving on. Before setup, versions an earlier setup left in `~/.claude-cfg/history` are moved to `~/.claude-cfg/history-earlier-<date>-<time>` first, as `folder use-default` does |
+| `claude-cfg folder use-default [--no-copy]` | Set up in the default local folder, or go back to it, copying the versions back. `--no-copy` switches without copying, for when the chosen folder is gone for good; the versions stay there. Before setup, versions an earlier setup left there are moved to `~/.claude-cfg/history-earlier-<date>-<time>` first; `history --from` and `restore --from` read them there |
 | `claude-cfg integrate install\|remove\|status` | Manage the Claude Code session hooks and the `/cfg-push` skill |
 | `claude-cfg session-hook start\|end` | What the session hooks run. They never prompt and always exit 0. You do not need to run them yourself |
 
@@ -521,7 +523,7 @@ Against a dotfiles repo, git is better at history, diffs and merging. What `clau
 1. **Upgrade every machine before the first push from the new version.** A 0.2 client refuses schema v4 snapshots and cannot read encrypted ones. Run `pip install -U claude-cfg` everywhere first. The new `cryptography` dependency installs on its own.
 2. **Your setup keeps working.** The saved config is read as before, older snapshots stay readable, and nothing is encrypted until you run `claude-cfg config encrypt`.
 3. **Opt in to what you want.** Run `claude-cfg config encrypt`, `claude-cfg config track-defaults` (adds `keybindings.json`, `themes/`, `rules/`, `output-styles/` and `workflows/`), `claude-cfg config mcp --enable` and `claude-cfg integrate install`, or install the plugin instead of the last one.
-4. **`init` is now optional, and auto-save is off after it.** A saved 0.2 config is read as before and is not the automatic local history, so auto-save stays off until you run `claude-cfg config autosave --enable`. `claude-cfg integrate install` now installs a SessionEnd hook as well, and replaces the old `status --hook` entry.
+4. **`init` is now one of three ways to set up, and auto-save is off after it.** `folder use-default` and `folder use` are the other two; nothing is saved before one of them has run. A saved 0.2 config counts as set up and is read as before. It is not the automatic local history, so auto-save stays off until you run `claude-cfg config autosave --enable`. `claude-cfg integrate install` now installs a SessionEnd hook as well, and replaces the old `status --hook` entry.
 5. **Old backups.** Backups made by 0.2 are full copies and cannot be used by `undo`. They count toward the limit of 10 and are removed with the rest as newer ones arrive.
 
 ---

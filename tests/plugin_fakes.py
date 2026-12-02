@@ -89,6 +89,14 @@ def make_plugin_env(tmp_path):
     }
 
 
+def set_up_tool(env):
+    """Write a config in the tool's folder, as setup does: the bootstrap's
+    notices differ before setup (decision row 34)."""
+    config = Path(paths_for(env).tool_config_file)
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("{}")
+
+
 def paths_for(env):
     """The paths the bootstrap itself resolves on this system (Scripts\\python.exe on Windows)."""
     return resolve_paths(env, fallback_plugin_root="unused", is_windows=os.name == "nt")

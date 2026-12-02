@@ -41,9 +41,11 @@ def test_each_computer_keeps_only_its_own_versions(tmp_path, monkeypatch):
     for name in ("a", "b"):
         claude = _as_computer(monkeypatch, tmp_path, name)
         _write_settings(claude, f"{name}-1")
-        assert "saved version 1" in _start()
+        assert "not set up" in _start(), "nothing is saved before setup (decision row 34)"
         result = runner.invoke(app, ["folder", "use", str(drive), "--no-encrypt"])
         assert result.exit_code == 0, result.output
+        assert "Saved version 1, the first version of your settings." in result.output
+        assert _start() == "", "setup saved version 1, and nothing changed since"
         ids[name] = computer_id_file().read_text().strip()
     assert ids["a"] != ids["b"]
     for round_number in (2, 3):

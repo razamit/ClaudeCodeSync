@@ -17,6 +17,16 @@ from claude_cfg.history_folder import is_computer_subfolder
 from claude_cfg.paths import claude_dir, computer_id_file, config_file, history_dir, history_key_file
 from claude_cfg.target_version_check import unreadable_after_switch_message
 from tests.folder_helpers import save_versions
+from tests.setup_helpers import set_up_default_history
+
+
+@pytest.fixture(autouse=True)
+def set_up_default_history_here(isolated_home):
+    """Every test here starts on a computer set up with the default local
+    history, as ``folder use-default`` leaves it: nothing is saved before
+    setup (decision row 34)."""
+    set_up_default_history()
+
 
 runner = CliRunner()
 

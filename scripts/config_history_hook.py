@@ -7,6 +7,9 @@ off, and keeps running the environment already in use, if there is one.
 A current environment that cannot run the tool's start hook at all is
 rebuilt the same way, under the same lock and back-off.
 It prints at most one systemMessage line, so the session is never blocked.
+Before the user has set the tool up (no config file in the tool's folder),
+the install notices say to type /config-history:setup once the install has
+finished, and an update is not announced, since nothing was being saved.
 """
 
 from __future__ import annotations
@@ -27,31 +30,49 @@ from config_history_state import (
     install_target,
     installed_python,
     marker_matches,
+    tool_is_set_up,
     write_pointer_file,
 )
 
+# "Installing" is the first-use build of the private Python environment;
+# "set up" is only the user's choice of where to save (decision row 35).
 SETUP_NOTICE = (
-    "config-history is setting up for first use (about a minute). "
-    "Your config history starts when it finishes."
+    "config-history is installing for first use (about a minute). "
+    "Saving starts when it finishes."
 )
 UPDATE_NOTICE = (
     "config-history is updating after a plugin update (about a minute). "
     "The installed version keeps saving until the update is ready."
 )
 STILL_SETTING_UP_NOTICE = (
-    "config-history is still setting up. Your config history starts when it finishes."
+    "config-history is still installing. Saving starts when it finishes."
 )
+# The same two, before the user has set the tool up (no config file): it
+# saves nothing until then (decision row 34), so the one line says what to
+# type once the install has finished.
+_TYPE_SETUP_AFTER_INSTALL = (
+    "Once that has finished, type /config-history:setup to choose where to save. "
+    "Nothing is saved until then."
+)
+NOT_SET_UP_SETUP_NOTICE = (
+    "config-history is installing for first use (about a minute). " + _TYPE_SETUP_AFTER_INSTALL
+)
+NOT_SET_UP_STILL_SETTING_UP_NOTICE = "config-history is still installing. " + _TYPE_SETUP_AFTER_INSTALL
 FAILURE_NOTICE = (
-    "config-history could not finish setting up and tries again later in the background. "
+    "config-history could not finish installing and tries again later in the background. "
     "Details: {log_file}"
 )
 UPDATE_FAILURE_NOTICE = (
     "config-history could not install its update and keeps using the installed version. "
     "It tries again later in the background. Details: {log_file}"
 )
-REPAIR_NOTICE = (
+_REPAIR_START = (
     "config-history could not start its private Python environment and is rebuilding it "
-    "in the background (about a minute). Your config history continues when it finishes. "
+    "in the background (about a minute). "
+)
+REPAIR_NOTICE = _REPAIR_START + "Saving continues when it finishes. Details: {log_file}"
+NOT_SET_UP_REPAIR_NOTICE = (
+    _REPAIR_START + "Once that has finished, type /config-history:setup to choose where to save. "
     "Details: {log_file}"
 )
 REPAIR_FAILURE_NOTICE = (
@@ -171,7 +192,7 @@ class HookBootstrap:
             return self._failure_notice(now, purpose)
         lock = InstallLock(self._paths.lock_file, self._clock)
         if not lock.try_acquire():
-            return STILL_SETTING_UP_NOTICE if purpose is InstallPurpose.SETUP else None
+            return self._still_setting_up_notice() if purpose is InstallPurpose.SETUP else None
         notice = self._install_notice(now, purpose)
         try:
             self._spawner.spawn(
@@ -189,14 +210,23 @@ class HookBootstrap:
             return self._failure_notice(now, purpose)
         if purpose is InstallPurpose.REPAIR:
             return self._repair_notice(now)
-        return UPDATE_NOTICE if purpose is InstallPurpose.UPDATE else SETUP_NOTICE
+        set_up = tool_is_set_up(self._paths)
+        if purpose is InstallPurpose.UPDATE:
+            return UPDATE_NOTICE if set_up else None
+        return SETUP_NOTICE if set_up else NOT_SET_UP_SETUP_NOTICE
+
+    def _still_setting_up_notice(self) -> str:
+        if tool_is_set_up(self._paths):
+            return STILL_SETTING_UP_NOTICE
+        return NOT_SET_UP_STILL_SETTING_UP_NOTICE
 
     def _repair_notice(self, now: float) -> Optional[str]:
         """The rebuild notice, at most once per report interval (a day)."""
         if not self._status.notice_due(now):
             return None
         self._status.mark_reported(now)
-        return REPAIR_NOTICE.format(log_file=self._paths.log_file)
+        notice = REPAIR_NOTICE if tool_is_set_up(self._paths) else NOT_SET_UP_REPAIR_NOTICE
+        return notice.format(log_file=self._paths.log_file)
 
     def _failure_notice(self, now: float, purpose: InstallPurpose) -> Optional[str]:
         """The failure notice, at most once per report interval (a day)."""

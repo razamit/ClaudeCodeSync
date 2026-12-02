@@ -10,7 +10,9 @@ and fake machine identifier), and runs the CLI the way the plugin does, as
 a flag, a key or a message the tool does not have fails a test.
 """
 
+import errno
 import json
+import os
 import re
 import shlex
 import shutil
@@ -33,6 +35,7 @@ from claude_cfg.paths import (
     history_key_file,
 )
 from claude_cfg.program_name import PLUGIN_PROGRAM_NAME, PROGRAM_NAME_ENV
+from tests.setup_helpers import set_up_default_history
 from tests.sync_helpers import write_files
 from tests.test_plugin_manifest import skill_body
 
@@ -121,6 +124,10 @@ class SetupWorld:
         return self.run(*words[1:])
 
     def save(self, settings: str, label: str) -> None:
+        """Save a version on the current computer. A computer that saves has
+        been set up (decision row 34): with no config yet, it is set up with
+        the default local history first, as ``folder use-default`` does."""
+        set_up_default_history()
         write_files(claude_dir(), {"settings.json": json.dumps({"value": settings})})
         ran = self.run("save", label)
         assert ran.exit_code == 0, ran.output
@@ -143,6 +150,23 @@ class SetupWorld:
         moved = self.root / "moved-away.key"
         history_key_file().rename(moved)
         return moved
+
+    def forget_setup(self) -> None:
+        """Delete the current computer's config, the only way to start over:
+        what the earlier setup saved stays (decision row 37)."""
+        config_file().unlink()
+
+    def refuse_renaming(self, folder: Path) -> None:
+        """Renaming ``folder`` fails, as for a folder this user may not
+        rename, such as one marked immutable or denied by an access list."""
+        rename = os.rename
+
+        def refused(source, destination):
+            if Path(source) == folder:
+                raise PermissionError(errno.EPERM, "Operation not permitted")
+            rename(source, destination)
+
+        self._monkeypatch.setattr(os, "rename", refused)
 
     def hold_switch_lock(self) -> None:
         autosave_lock_file().parent.mkdir(parents=True, exist_ok=True)

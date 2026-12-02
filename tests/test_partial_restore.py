@@ -10,7 +10,6 @@ from claude_cfg.backup_manager import BackupManager, BackupManifest, BackupRecor
 from claude_cfg.cli import app, output
 from claude_cfg.content_hashing import sha256_hex
 from claude_cfg.content_transform import PathTokenTransform
-from claude_cfg.default_history import load_or_create_config
 from claude_cfg.errors import RestoreSelectionError
 from claude_cfg.path_matching import PathMatcher
 from claude_cfg.paths import backups_dir, claude_dir, state_file
@@ -20,6 +19,7 @@ from claude_cfg.restore_selection import RestoreSelection
 from claude_cfg.snapshot_store import SnapshotStore
 from claude_cfg.undo_manager import UndoManager
 from tests.memory_provider import MemoryProvider
+from tests.setup_helpers import set_up_default_history
 from tests.sync_helpers import read_tree, write_files
 
 runner = CliRunner()
@@ -40,7 +40,7 @@ def wide_console(monkeypatch):
 def two_versions(isolated_home):
     """Version 1 and version 2 saved; the files on disk match version 2."""
     write_files(claude_dir(), FIRST)
-    load_or_create_config()
+    set_up_default_history()
     invoke("save", "first")
     write_files(claude_dir(), SECOND)
     invoke("save", "second")
@@ -206,7 +206,7 @@ def test_undo_of_a_partial_pull_never_touches_the_state(tmp_path):
 def versions_with_a_dash_member(isolated_home):
     """Like ``two_versions``, but both versions also hold a top-level file
     named ``--dry-run``, so ``--only --dry-run`` would match a member."""
-    cfg = load_or_create_config()
+    cfg = set_up_default_history()
     cfg["tracked"] = list(cfg["tracked"]) + ["--dry-run"]
     cfg_mod.save(cfg)
     write_files(claude_dir(), dict(FIRST, **{"--dry-run": "dash one"}))
@@ -267,7 +267,7 @@ def test_folder_matches_whole_path_segments_only(isolated_home):
     write_files(claude_dir(), {"skills/demo/SKILL.md": "demo one",
                                "skills/demo-old/SKILL.md": "old one",
                                "skills/demo.md": "file one"})
-    load_or_create_config()
+    set_up_default_history()
     invoke("save", "first")
     write_files(claude_dir(), {"skills/demo/SKILL.md": "demo two",
                                "skills/demo-old/SKILL.md": "old two",

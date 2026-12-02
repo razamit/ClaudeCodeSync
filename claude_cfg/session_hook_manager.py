@@ -5,6 +5,10 @@ Contract: ``start`` prints nothing, or exactly one JSON object
 ``end`` prints nothing. Neither ever raises or prompts, and each step runs
 under a time limit, because Claude Code waits for these hooks.
 
+Before setup (no config, decision row 34) neither hook saves or prunes
+anything; ``start`` shows one line, at most once a day, that says how to set
+the tool up.
+
 For a backend the user set up with ``init``, the remote check runs first:
 when the backend has a snapshot newer than this machine's last sync,
 auto-save waits, so it never buries that snapshot under a new one.
@@ -22,6 +26,7 @@ from claude_cfg.copied_settings_message import copied_settings_line
 from claude_cfg.display_text import printable_text
 from claude_cfg.session_hook_lines import autosave_held_line, autosave_line, unsaved_changes_line
 from claude_cfg.session_start_notice import newer_snapshot_message, run_with_time_limit
+from claude_cfg.setup_gate import not_set_up_session_line
 from claude_cfg.sync_status import RemoteStatus
 
 # Time budgets, which must nest. Claude Code gives the SessionStart hook 15 s
@@ -41,6 +46,8 @@ STARTUP_ALLOWANCE_SECONDS = 3.0
 FOLDER_NOTICE_KIND = "history_folder_unavailable"
 # So is the "settings copied from another computer" notice.
 COPIED_NOTICE_KIND = "settings_copied"
+# And the "installed but not set up" notice.
+NOT_SET_UP_NOTICE_KIND = "not_set_up"
 
 # Outcomes whose notice is shown at most once a day, by notice kind.
 _DAILY_OUTCOMES = {
@@ -51,9 +58,10 @@ _DAILY_OUTCOMES = {
 
 @dataclass(frozen=True)
 class SessionHookActions:
-    """What the hooks delegate. Each callable may raise or hang."""
+    """What the hooks delegate. Each callable may raise or hang.
+    ``load_config`` gives None before setup: there is no config yet."""
 
-    load_config: Callable[[], dict]
+    load_config: Callable[[], Optional[dict]]
     run_autosave: Callable[[dict], AutoSaveResult]
     detect_changes: Callable[[dict], ChangeReport]
     check_remote: Callable[[dict], RemoteStatus]
@@ -94,6 +102,8 @@ class SessionHookManager:
         """Auto-save when it is on. Never prints, never raises."""
         try:
             cfg = self._actions.load_config()
+            if cfg is None:
+                return
             if is_autosave_enabled(cfg) and not self._remote_is_newer(self._remote_status(cfg)):
                 self._timed(lambda: self._actions.run_autosave(cfg), self._limits.end_autosave_seconds)
         except BaseException:  # noqa: BLE001 - the hook must stay silent
@@ -101,6 +111,8 @@ class SessionHookManager:
 
     def _start_lines(self) -> List[Optional[str]]:
         cfg = self._actions.load_config()
+        if cfg is None:
+            return [not_set_up_session_line() if self._allowed_today(NOT_SET_UP_NOTICE_KIND) else None]
         if self._timed(lambda: self._actions.settings_copied(cfg), self._limits.remote_seconds):
             return [copied_settings_line() if self._allowed_today(COPIED_NOTICE_KIND) else None]
         remote = self._remote_status(cfg)

@@ -6,13 +6,22 @@ from typer.testing import CliRunner
 
 from claude_cfg import core
 from claude_cfg.cli import app, output
-from claude_cfg.default_history import load_or_create_config
 from claude_cfg.encryption import PassphraseCipher
 from claude_cfg.errors import SnapshotDamagedError
 from claude_cfg.paths import claude_dir, history_dir
 from claude_cfg.providers.local import LocalProvider
 from claude_cfg.snapshot_store import SnapshotStore
+from tests.setup_helpers import set_up_default_history
 from tests.sync_helpers import write_files
+
+
+@pytest.fixture(autouse=True)
+def set_up_default_history_here(isolated_home):
+    """Every test here starts on a computer set up with the default local
+    history, as ``folder use-default`` leaves it: nothing is saved before
+    setup (decision row 34)."""
+    set_up_default_history()
+
 
 runner = CliRunner()
 
@@ -66,7 +75,7 @@ def test_restore_and_diff_say_the_file_is_not_downloaded(isolated_home, command,
 
 
 def test_damaged_encrypted_version_is_reported_the_same_way(isolated_home):
-    cfg = load_or_create_config()
+    cfg = set_up_default_history()
     provider = LocalProvider(cfg)
     write_files(claude_dir(), {"settings.json": "{}"})
     cipher = PassphraseCipher("pw", scrypt_n=2**14)
@@ -84,5 +93,5 @@ def test_damaged_encrypted_version_is_reported_the_same_way(isolated_home):
 def test_status_and_core_listing_do_not_crash(isolated_home):
     newest = _history_with_two_versions()[-1]
     _damage(newest, "empty")
-    cfg = load_or_create_config()
+    cfg = set_up_default_history()
     assert len(core.list_snapshots(LocalProvider(cfg))) == 2

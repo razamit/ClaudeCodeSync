@@ -19,7 +19,6 @@ from claude_cfg.autosave_manager import AutoSaveOutcome
 from claude_cfg.autosave_setup import build_autosave_manager
 from claude_cfg.cli import app, output
 from claude_cfg.copied_settings_message import COPIED_SETTINGS_TEXT, copied_settings_text
-from claude_cfg.default_history import load_or_create_config
 from claude_cfg.machine_fingerprint import fingerprint_of
 from claude_cfg.paths import (
     CLAUDE_CFG_HOME_ENV,
@@ -31,6 +30,7 @@ from claude_cfg.paths import (
     machine_fingerprint_file,
 )
 from claude_cfg.program_name import PROGRAM_NAME_ENV
+from tests.setup_helpers import set_up_default_history
 from tests.sync_helpers import read_tree, write_files
 
 runner = CliRunner()
@@ -51,9 +51,13 @@ class Computers:
         self._identity = fake_machine_identity
 
     def use(self, name: str) -> None:
+        """Switch to computer ``name``. Every computer here has been set up
+        (decision row 34): one with no config yet gets the default local
+        history, as ``folder use-default`` leaves it."""
         self._monkeypatch.setenv(CLAUDE_CFG_HOME_ENV, str(self.root / name / "tool"))
         self._monkeypatch.setenv(CLAUDE_CONFIG_DIR_ENV, str(self.root / name / "claude"))
         self._identity.value = MACHINES[name]
+        set_up_default_history()
 
     def copy(self, source: str, target: str) -> None:
         shutil.copytree(self.root / source, self.root / target)
@@ -154,7 +158,7 @@ def test_auto_save_on_the_copy_writes_nothing_and_prunes_nothing(computers, driv
     before = read_tree(drive)
     code, text = run("autosave")
     assert code == 1 and text == copied_settings_text()
-    result = build_autosave_manager(load_or_create_config()).run()
+    result = build_autosave_manager(set_up_default_history()).run()
     assert result.outcome is AutoSaveOutcome.SETTINGS_COPIED and result.pruned_count == 0
     assert read_tree(drive) == before
 

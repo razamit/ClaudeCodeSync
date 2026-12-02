@@ -10,7 +10,7 @@ allowed-tools:
   - Bash(config-history save)
 ---
 
-Answer the user's question about the history of their Claude Code config with config-history. config-history saves a version automatically when a session starts or ends and something changed.
+Answer the user's question about the history of their Claude Code config with config-history. Once it is set up, config-history saves a version automatically when a session starts or ends and something changed.
 
 The user's request, which may be empty: $ARGUMENTS
 
@@ -28,5 +28,9 @@ Answer in plain words. Name the version numbers, when they were saved and the fi
 Save only when the user asks to save or label the current state.
 
 If the user wants to go back to an earlier version, do not restore anything from here. Show the versions that could match and tell them to type `/config-history:restore`, which walks them through it and can restore only some files.
+
+If a command says config-history is not set up yet, nothing is being saved on this computer until it is set up. Tell the user that in plain words, and that they can type `/config-history:setup` to choose where to save. Do not offer to save, and run nothing else.
+
+If a command prints "config-history has not finished installing", the plugin has not finished installing on this computer. Tell the user that, and that they can start a new Claude Code session and try again. Run nothing else.
 
 If a command fails, show its output and stop.

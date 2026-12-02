@@ -26,6 +26,7 @@ from tests.plugin_fakes import (
     make_plugin_env,
     paths_for,
     run_main,
+    set_up_tool,
     system_message,
 )
 import config_history_hook as hook  # noqa: E402
@@ -100,10 +101,25 @@ def test_pointer_file_defaults_to_home_claude_cfg(plugin_env):
 
 # Start hook without a current install
 
+@pytest.mark.parametrize("name", [
+    "SETUP_NOTICE", "STILL_SETTING_UP_NOTICE", "NOT_SET_UP_SETUP_NOTICE",
+    "NOT_SET_UP_STILL_SETTING_UP_NOTICE", "FAILURE_NOTICE",
+])
+def test_install_notices_say_installing_and_keep_set_up_for_the_users_choice(name):
+    """Decision row 35 point 5: the first-use build is "installing"; "set up"
+    means only choosing where to save, which comes once the install finished."""
+    notice = getattr(hook, name)
+    assert "install" in notice and "setting up" not in notice
+    if name.startswith("NOT_SET_UP"):
+        assert "Once that has finished, type /config-history:setup" in notice
+
+
 def test_missing_venv_starts_background_install_with_setup_notice(plugin_env):
+    """Before setup the one line says nothing is saved until /config-history:setup."""
     runner, spawner = FakeRunner(), FakeSpawner()
     output = run_main(plugin_env, "start", runner=runner, spawner=spawner)
-    assert system_message(output) == hook.SETUP_NOTICE
+    assert system_message(output) == hook.NOT_SET_UP_SETUP_NOTICE
+    assert "/config-history:setup" in hook.NOT_SET_UP_SETUP_NOTICE
     assert runner.calls == []
     assert len(spawner.spawns) == 1
     spawn = spawner.spawns[0]
@@ -114,14 +130,26 @@ def test_missing_venv_starts_background_install_with_setup_notice(plugin_env):
     assert os.path.exists(paths_for(plugin_env).lock_file)
 
 
-def test_start_while_install_runs_does_not_start_a_second_one(plugin_env):
+def test_missing_venv_on_a_set_up_tool_says_the_history_starts_when_it_finishes(plugin_env):
+    set_up_tool(plugin_env)
+    spawner = FakeSpawner()
+    output = run_main(plugin_env, "start", spawner=spawner)
+    assert system_message(output) == hook.SETUP_NOTICE
+    assert len(spawner.spawns) == 1
+
+
+@pytest.mark.parametrize("tool_set_up", [False, True])
+def test_start_while_install_runs_does_not_start_a_second_one(plugin_env, tool_set_up):
+    if tool_set_up:
+        set_up_tool(plugin_env)
     clock = FakeClock()
     run_main(plugin_env, "start", clock=clock)
     spawner = FakeSpawner()
     clock.now += 30
     output = run_main(plugin_env, "start", spawner=spawner, clock=clock)
     assert spawner.spawns == []
-    assert system_message(output) == hook.STILL_SETTING_UP_NOTICE
+    expected = hook.STILL_SETTING_UP_NOTICE if tool_set_up else hook.NOT_SET_UP_STILL_SETTING_UP_NOTICE
+    assert system_message(output) == expected
 
 
 def test_stale_lock_is_replaced(plugin_env):
@@ -131,11 +159,12 @@ def test_stale_lock_is_replaced(plugin_env):
     spawner = FakeSpawner()
     output = run_main(plugin_env, "start", spawner=spawner, clock=clock)
     assert len(spawner.spawns) == 1
-    assert system_message(output) == hook.SETUP_NOTICE
+    assert system_message(output) == hook.NOT_SET_UP_SETUP_NOTICE
 
 
 @pytest.mark.parametrize("changed", [{"version": "0.2.0"}, {"plugin_root": "/old/cache/0.2.0"}])
 def test_version_or_root_change_triggers_reinstall(plugin_env, changed):
+    set_up_tool(plugin_env)
     paths = install_environment(plugin_env, marker_overrides=changed)
     runner, spawner = FakeRunner(), FakeSpawner()
     output = run_main(plugin_env, "start", runner=runner, spawner=spawner)
@@ -143,6 +172,17 @@ def test_version_or_root_change_triggers_reinstall(plugin_env, changed):
     assert system_message(output) == hook.UPDATE_NOTICE
     old_python = paths.environment_python(CURRENT_ENVIRONMENT)
     assert [call["args"][0] for call in runner.calls] == [old_python], "the old one keeps saving"
+
+
+def test_an_update_before_setup_is_not_announced(plugin_env):
+    """Nothing was being saved, so "keeps saving until the update is ready"
+    would be untrue; the old version's own start hook says what is true."""
+    install_environment(plugin_env, marker_overrides={"version": "0.2.0"})
+    tool_line = '{"systemMessage": "config-history is installed but not set up."}\n'
+    runner, spawner = FakeRunner(lambda args: CommandResult(0, tool_line, "")), FakeSpawner()
+    output = run_main(plugin_env, "start", runner=runner, spawner=spawner)
+    assert len(spawner.spawns) == 1
+    assert system_message(output) == "config-history is installed but not set up."
 
 
 def test_spawn_failure_releases_lock_and_records_failure(plugin_env):

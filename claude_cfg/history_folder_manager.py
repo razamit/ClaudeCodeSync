@@ -16,6 +16,13 @@ that what could not be removed still needs (:mod:`claude_cfg.switch_leftovers`).
 A switch that writes a config
 without a passphrase or key file the old one held keeps a copy of the old
 config first (:mod:`claude_cfg.config_backup`).
+
+On a computer with no config the switch is the setup itself, and a setup
+from nothing is a fresh start (decision row 37): nothing is copied from the
+tool's own history folder, and the setup does not depend on being able to
+read the versions already in the target. ``folder use`` and ``folder
+use-default`` both move the earlier versions in the tool's own history
+folder aside first (:mod:`claude_cfg.earlier_history_move`, decision row 38).
 """
 
 import os
@@ -27,19 +34,22 @@ from claude_cfg.computer_id import ComputerIdStore
 from claude_cfg.config import configured_key_file, is_automatic_default, is_autosave_enabled
 from claude_cfg.config import is_encryption_enabled
 from claude_cfg.config_backup import ConfigFileBackup
+from claude_cfg.folder_switch_commit import FolderSwitchCommit, SwitchCommitRequest
 from claude_cfg.encryption import PassphraseCipher, SnapshotCipher
 from claude_cfg.errors import HistoryFolderError, HistoryFolderUnavailableError
 from claude_cfg.exclusive_lock import ExclusiveFileLock
 from claude_cfg.folder_switch_copy import CopyOutcome, CopyRequest, FolderSwitchCopy
 from claude_cfg.folder_switch_guard import SwitchCleanup, SwitchLock
+from claude_cfg.earlier_history import EarlierVersions, count_local_versions
+from claude_cfg.earlier_history_move import EarlierHistoryMove, moved_aside_for_setup
+from claude_cfg.folder_switch_result import FolderSwitchResult, FreshStart
 from claude_cfg.history_copy import CopyReport
 from claude_cfg.history_folder import HistoryFolderSettings, expand_home, folder_problem, local_history_path
 from claude_cfg.history_folder import resolve_chosen_folder
-from claude_cfg.history_folder_config import default_history_config, drops_a_key, encryption_section
-from claude_cfg.history_folder_config import folder_config
+from claude_cfg.history_folder_config import default_history_config, encryption_section, folder_config
 from claude_cfg.history_key_setup import FolderEncryptionChoice, FolderEncryptionMode, HistoryKeySetup
 from claude_cfg.history_key_setup import PreparedKey
-from claude_cfg.private_file import PRIVATE_DIR_MODE, make_private_dirs
+from claude_cfg.private_file import PRIVATE_DIR_MODE, make_private_folder
 from claude_cfg.reading_keys import ReadingKeySources
 from claude_cfg.snapshot_keys import SNAPSHOT_PREFIX
 from claude_cfg.snapshot_store import SnapshotStore
@@ -79,28 +89,6 @@ def require_switchable(current: dict, replace_backend: bool) -> None:
 
 
 @dataclass(frozen=True)
-class FolderSwitchResult:
-    """What a switch did. ``unchanged`` means it was already set up this way."""
-
-    history_path: Path
-    unchanged: bool
-    encrypted: bool
-    autosave_on: bool
-    previous_history_path: Optional[Path] = None
-    copy: Optional[CopyReport] = None
-    key_file: Optional[Path] = None
-    key_created: bool = False
-    key_copied_from: Optional[Path] = None
-    replaced_backend: Optional[str] = None
-    # The history whose versions were left behind because of --no-copy.
-    not_copied_from: Optional[Path] = None
-    # The copy of the old config kept when the switch dropped settings from it.
-    config_backup: Optional[Path] = None
-    # The versions left encrypted in the target open only with CLAUDE_CFG_PASSPHRASE.
-    needs_passphrase_variable: bool = False
-
-
-@dataclass(frozen=True)
 class HistoryFolderDependencies:
     load_config: Callable[[], dict]
     save_config: Callable[[dict], None]
@@ -117,6 +105,13 @@ class HistoryFolderDependencies:
     config_backup: Optional[ConfigFileBackup] = None
     # Where CLAUDE_CFG_PASSPHRASE is read from, as a reading key.
     environment: Mapping[str, str] = field(default_factory=lambda: os.environ, repr=False)
+    # Whether a config is saved. Before setup ``load_config`` gives the
+    # default config in memory, and the switch is the setup itself
+    # (decision rows 34 and 37).
+    is_set_up: Callable[[], bool] = lambda: True
+    # Reads only the config on disk, for the cleanup after a failure; None
+    # uses ``load_config``.
+    read_saved_config: Optional[Callable[[], dict]] = None
 
 
 @dataclass(frozen=True)
@@ -129,12 +124,24 @@ class _SwitchPlan:
     choice: FolderEncryptionChoice
     cleanup: SwitchCleanup = field(repr=False)
     leftovers: SwitchLeftovers = field(repr=False)
+    # False for a setup from nothing (decision row 37): nothing is copied
+    # or opened, and the result says what was left as it was.
+    set_up: bool = True
+    # Where the versions an earlier setup left in the tool's own history
+    # folder were moved aside to.
+    earlier: Optional[EarlierVersions] = None
 
 
 class HistoryFolderManager:
     def __init__(self, dependencies: HistoryFolderDependencies) -> None:
         self._deps = dependencies
         self._lock = SwitchLock(dependencies.switch_lock)
+        self._commit = FolderSwitchCommit(
+            dependencies.save_config,
+            dependencies.state_store,
+            dependencies.key_setup.tool_key_path,
+            dependencies.config_backup,
+        )
 
     def use_folder(
         self, raw_folder: str, choice: FolderEncryptionChoice, replace_backend: bool = False
@@ -144,22 +151,24 @@ class HistoryFolderManager:
         with self._lock.held():
             current = self._deps.load_config()
             require_switchable(current, replace_backend)
-            cleanup = SwitchCleanup(self._deps.load_config)
+            cleanup = self._new_cleanup()
             leftovers = SwitchLeftovers(cleanup.created, chosen)
-            with cleaned_up_on_failure(cleanup, leftovers):
-                return self._use_folder_locked(raw_folder, chosen, current, choice, (cleanup, leftovers))
+            with moved_aside_for_setup(self._earlier_move()) as moved:
+                with cleaned_up_on_failure(cleanup, leftovers):
+                    return self._use_folder_locked(raw_folder, chosen, current, choice, (cleanup, leftovers, moved))
 
     def _use_folder_locked(
         self, raw_folder: str, chosen: Path, current: dict, choice: FolderEncryptionChoice,
-        guards: Tuple[SwitchCleanup, SwitchLeftovers],
+        guards: Tuple[SwitchCleanup, SwitchLeftovers, Optional[EarlierVersions]],
     ) -> FolderSwitchResult:
-        cleanup, leftovers = guards
+        cleanup, leftovers, moved = guards
+        set_up = self._deps.is_set_up()
         leftovers.watch_id_file(self._deps.id_store.path)
         settings = HistoryFolderSettings(chosen, self._deps.id_store.load_or_create())
         if self._is_current_setup(current, settings.computer_folder, choice):
             return self._unchanged(current)
         leftovers.target = settings.computer_folder
-        plan = _SwitchPlan(current, settings.computer_folder, choice, cleanup, leftovers)
+        plan = _SwitchPlan(current, settings.computer_folder, choice, cleanup, leftovers, set_up, moved)
         prepared = self._prepare_key(plan, chosen)
         try:
             self._make_computer_folder(plan)
@@ -187,30 +196,37 @@ class HistoryFolderManager:
         with self._lock.held():
             current = self._deps.load_config()
             require_switchable(current, replace_backend)
-            cleanup = SwitchCleanup(self._deps.load_config)
+            cleanup = self._new_cleanup()
             leftovers = SwitchLeftovers(cleanup.created)
-            with cleaned_up_on_failure(cleanup, leftovers):
-                return self._use_default_locked(current, choice, copy_versions, (cleanup, leftovers))
+            with moved_aside_for_setup(self._earlier_move()) as moved:
+                with cleaned_up_on_failure(cleanup, leftovers):
+                    return self._use_default_locked(current, moved, choice, copy_versions, (cleanup, leftovers))
+
+    def _earlier_move(self) -> Optional[EarlierHistoryMove]:
+        """Before setup, what moves the earlier versions aside; None after it."""
+        if self._deps.is_set_up():
+            return None
+        return EarlierHistoryMove(self._deps.default_history_path, self._deps.is_set_up)
 
     def _use_default_locked(
-        self, current: dict, choice: Optional[FolderEncryptionChoice], copy_versions: bool,
-        guards: Tuple[SwitchCleanup, SwitchLeftovers],
+        self, current: dict, moved: Optional[EarlierVersions], choice: Optional[FolderEncryptionChoice],
+        copy_versions: bool, guards: Tuple[SwitchCleanup, SwitchLeftovers],
     ) -> FolderSwitchResult:
         cleanup, leftovers = guards
-        target = self._deps.default_history_path
-        if choice is None and self._saves_to(current, target):
+        target, set_up = self._deps.default_history_path, self._deps.is_set_up()
+        if set_up and choice is None and self._saves_to(current, target):
             return self._unchanged(current)
         choice = choice or FolderEncryptionChoice(FolderEncryptionMode.PLAIN)
-        if self._is_current_setup(current, target, choice):
+        if set_up and self._is_current_setup(current, target, choice):
             return self._unchanged(current)
-        if copy_versions:
+        if set_up and copy_versions:
             require_copyable(current)
         leftovers.target = target
-        plan = _SwitchPlan(current, target, choice, cleanup, leftovers)
+        plan = _SwitchPlan(current, target, choice, cleanup, leftovers, set_up, moved)
         prepared = self._prepare_key(plan, None)
         self._watch_history_folder(plan)
         try:
-            make_private_dirs(target)
+            make_private_folder(target)
             outcome = self._copy(plan, prepared, create_missing=True, copy_versions=copy_versions)
         except OSError:
             raise HistoryFolderError(cannot_write_message(target)) from None
@@ -221,9 +237,12 @@ class HistoryFolderManager:
             needs_passphrase_variable=outcome.needs_passphrase_variable,
         )
         left_behind = local_history_path(current) if is_automatic_default(current) else None
-        if copy_versions or left_behind in (None, target):
+        if copy_versions or not set_up or left_behind in (None, target):
             return result
         return replace(result, not_copied_from=left_behind)
+
+    def _new_cleanup(self) -> SwitchCleanup:
+        return SwitchCleanup(self._deps.read_saved_config or self._deps.load_config)
 
     @staticmethod
     def _saves_to(current: dict, target: Path) -> bool:
@@ -278,6 +297,8 @@ class HistoryFolderManager:
         plan.cleanup.created.watch_folder(plan.target / _SNAPSHOTS_FOLDER)
 
     def _copy(self, plan: _SwitchPlan, prepared: PreparedKey, create_missing: bool, copy_versions: bool) -> CopyOutcome:
+        if not plan.set_up:
+            return CopyOutcome(None)  # a fresh start: nothing is copied or opened
         backup = self._deps.config_backup
         sources = ReadingKeySources(
             self._deps.key_setup.tool_key_path,
@@ -293,44 +314,10 @@ class HistoryFolderManager:
     def _switch(
         self, plan: _SwitchPlan, updated: dict, report: Optional[CopyReport], prepared: PreparedKey
     ) -> FolderSwitchResult:
-        current = plan.current
-        backup = self._backup_old_config(current, updated)
-        plan.cleanup.writing_config(updated)
-        self._deps.save_config(updated)
-        plan.cleanup.created.forget()
-        self._carry_state(report)
-        return FolderSwitchResult(
-            history_path=local_history_path(updated),
-            unchanged=False,
-            encrypted=prepared.key_text is not None,
-            autosave_on=is_autosave_enabled(updated),
-            previous_history_path=local_history_path(current),
-            copy=report,
-            key_file=prepared.key_file,
-            key_created=prepared.created,
-            key_copied_from=prepared.copied_from,
-            replaced_backend=None if is_automatic_default(current) else str(current.get("storage")),
-            config_backup=backup,
+        fresh_start = None
+        if not plan.set_up:
+            fresh_start = FreshStart(count_local_versions(plan.target), plan.earlier)
+        result = self._commit.commit(
+            SwitchCommitRequest(plan.current, updated, prepared, plan.cleanup, report, plan.set_up)
         )
-
-    def _backup_old_config(self, current: dict, updated: dict) -> Optional[Path]:
-        """A copy of the old config when it holds what the new one drops: a
-        replaced backend's settings, a saved passphrase or another key file."""
-        if self._deps.config_backup is None:
-            return None
-        drops = drops_a_key(current, updated, self._deps.key_setup.tool_key_path)
-        if is_automatic_default(current) and not drops:
-            return None
-        return self._deps.config_backup.save_copy()
-
-    def _carry_state(self, report: Optional[CopyReport]) -> None:
-        """Point the saved state at the copy of the version it names, so it
-        stays valid. After replacing a shared backend the state is dropped,
-        so the first automatic save starts this computer's own history."""
-        store = self._deps.state_store
-        if report is None:
-            store.restore(None)
-            return
-        state = store.load()
-        if state is not None and state.snapshot_key in report.key_map:
-            store.save(replace(state, snapshot_key=report.key_map[state.snapshot_key]))
+        return replace(result, fresh_start=fresh_start)

@@ -26,6 +26,7 @@ from tests.plugin_fakes import (
     install_environment,
     make_plugin_env,
     run_main,
+    set_up_tool,
     system_message,
 )
 import config_history_hook as hook  # noqa: E402
@@ -65,11 +66,17 @@ def failing_rebuild(env, paths, clock):
 
 # The start hook
 
-def test_broken_environment_schedules_a_rebuild_and_tells_the_user(current_plugin):
+@pytest.mark.parametrize("tool_set_up", [False, True])
+def test_broken_environment_schedules_a_rebuild_and_tells_the_user(current_plugin, tool_set_up):
     env, paths = current_plugin
+    if tool_set_up:
+        set_up_tool(env)
     spawner = FakeSpawner()
     output = run_main(env, "start", runner=broken_runner(), spawner=spawner)
-    assert system_message(output) == hook.REPAIR_NOTICE.format(log_file=paths.log_file)
+    notice = hook.REPAIR_NOTICE if tool_set_up else hook.NOT_SET_UP_REPAIR_NOTICE
+    assert system_message(output) == notice.format(log_file=paths.log_file)
+    if not tool_set_up:
+        assert "continues" not in notice and "/config-history:setup" in notice
     assert len(spawner.spawns) == 1
     assert spawner.spawns[0]["args"][-1] == "install"
     assert os.path.exists(paths.lock_file)

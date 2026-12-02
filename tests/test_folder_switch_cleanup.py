@@ -33,7 +33,17 @@ from claude_cfg.paths import (
     history_key_file,
     machine_fingerprint_file,
 )
+from tests.setup_helpers import set_up_default_history
 from tests.sync_helpers import read_tree, write_files
+
+
+@pytest.fixture(autouse=True)
+def set_up_default_history_here(isolated_home):
+    """Every test here starts on a computer set up with the default local
+    history, as ``folder use-default`` leaves it: nothing is saved before
+    setup (decision row 34)."""
+    set_up_default_history()
+
 
 runner = CliRunner()
 MACHINES = {"a": "machine-identifier-of-computer-a", "b": "machine-identifier-of-computer-b"}
@@ -56,6 +66,7 @@ def _folder(tmp_path, name="drive"):
 
 
 def _save(value, message):
+    set_up_default_history()  # a computer that saves has been set up (decision row 34)
     write_files(claude_dir(), {"settings.json": json.dumps({"v": value})})
     assert _run("save", message)[0] == 0
 

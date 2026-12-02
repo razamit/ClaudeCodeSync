@@ -14,7 +14,6 @@ from claude_cfg import core
 from claude_cfg.autosave_manager import AutoSaveOutcome
 from claude_cfg.autosave_setup import build_autosave_manager, detect_local_changes
 from claude_cfg.core import this_machine_transform
-from claude_cfg.default_history import load_or_create_config
 from claude_cfg.exclusion_filter import is_excluded, is_excluded_folder
 from claude_cfg.paths import claude_dir
 from claude_cfg.providers import get_provider
@@ -23,6 +22,7 @@ from claude_cfg.restore_writer import SafeDeleter
 from claude_cfg.session_hook_lines import unsaved_changes_line
 from claude_cfg.snapshot_contents import SnapshotContents
 from claude_cfg.volatile_paths import is_volatile, without_volatile
+from tests.setup_helpers import set_up_default_history
 from tests.sync_helpers import write_files
 
 ALLOWLISTED = ["plugins/installed_plugins.json", "plugins/known_marketplaces.json"]
@@ -43,7 +43,7 @@ def default_cfg(isolated_home):
     files = {"settings.json": '{"a": 1}', ALLOWLISTED[0]: '{"plugins": {}}',
              ALLOWLISTED[1]: '{"lastUpdated": "1"}'}
     write_files(claude_dir(), {**files, **MANAGED_FILES})
-    return load_or_create_config()
+    return set_up_default_history()
 
 
 def _is_managed(path: str) -> bool:

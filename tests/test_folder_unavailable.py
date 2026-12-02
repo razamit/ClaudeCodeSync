@@ -14,11 +14,20 @@ from claude_cfg.autosave_setup import build_autosave_manager
 from claude_cfg.cli import app, output, session_hook_commands
 from claude_cfg.daily_notice import DailyNoticeGate
 from claude_cfg.display_text import shortened
-from claude_cfg.default_history import load_or_create_config
 from claude_cfg.paths import claude_dir, computer_id_file, config_file, folder_notice_file, history_dir
 from claude_cfg.program_name import PROGRAM_NAME_ENV
 from claude_cfg.session_hook_lines import folder_unavailable_line
+from tests.setup_helpers import set_up_default_history
 from tests.sync_helpers import read_tree, write_files
+
+
+@pytest.fixture(autouse=True)
+def set_up_default_history_here(isolated_home):
+    """Every test here starts on a computer set up with the default local
+    history, as ``folder use-default`` leaves it: nothing is saved before
+    setup (decision row 34)."""
+    set_up_default_history()
+
 
 runner = CliRunner()
 
@@ -56,7 +65,7 @@ def _expected_reason(drive) -> str:
 
 def test_autosave_writes_nothing_and_creates_nothing(chosen):
     _unplug(chosen)
-    result = build_autosave_manager(load_or_create_config()).run()
+    result = build_autosave_manager(set_up_default_history()).run()
     assert result.outcome is AutoSaveOutcome.FOLDER_UNAVAILABLE
     assert result.reason == _expected_reason(chosen)
     assert not chosen.parent.exists()
@@ -65,7 +74,7 @@ def test_autosave_writes_nothing_and_creates_nothing(chosen):
 def test_missing_computer_subfolder_is_not_recreated(chosen):
     subfolder = chosen / computer_id_file().read_text().strip()
     shutil.rmtree(subfolder)
-    result = build_autosave_manager(load_or_create_config()).run()
+    result = build_autosave_manager(set_up_default_history()).run()
     assert result.outcome is AutoSaveOutcome.FOLDER_UNAVAILABLE
     assert not subfolder.exists() and list(chosen.iterdir()) == []
 

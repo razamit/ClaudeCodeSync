@@ -15,9 +15,9 @@ from pathlib import Path
 import pytest
 
 from claude_cfg.cli import output
-from claude_cfg.history_folder_status import SETUP_BACKEND, SETUP_DEFAULT, SETUP_FOLDER
+from claude_cfg.history_folder_status import SETUP_BACKEND, SETUP_DEFAULT, SETUP_FOLDER, SETUP_NONE
 from claude_cfg.history_scan import KIND_ROOT
-from claude_cfg.paths import claude_dir
+from claude_cfg.paths import claude_dir, config_file
 from tests import setup_skill_situations as situations
 from tests.setup_skill_world import PROGRAM, SetupSkillText, SetupWorld
 
@@ -52,13 +52,23 @@ def step_8_choices() -> list:
 
 
 def check_show(world, template):
+    """Before setup it says so and names the setup skill, and writes no config."""
     world.use("a")
+    ran = world.run_skill_command(template)
+    assert ran.exit_code == 0 and "not set up yet" in ran.text, ran.output
+    assert "/config-history:setup" in ran.text and not config_file().exists()
+    world.save("a-1", "first")
     ran = world.run_skill_command(template)
     assert ran.exit_code == 0 and "History folder" in ran.text, ran.output
 
 
 def check_show_json(world, template):
     world.use("a")
+    ran = world.run_skill_command(template)
+    assert ran.exit_code == 0 and ran.json()["setup"] == SETUP_NONE, ran.output
+    assert ran.json()["versions"] == 0 and ran.json()["autosave"] is False
+    assert not config_file().exists()
+    world.save("a-1", "first")
     ran = world.run_skill_command(template)
     assert ran.exit_code == 0 and ran.json()["setup"] == SETUP_DEFAULT, ran.output
 
@@ -77,6 +87,7 @@ def check_history(world, template):
     situations.computer_b_with_files_of_its_own(world)
     ran = world.run_skill_command(fill(template, history=subfolder) + f' --key-file "{key_of_a}"')
     assert ran.exit_code == 0 and '"second"' in ran.text, ran.output
+    assert not config_file().exists(), "B is not set up, and reading A's history does not set it up"
 
 
 def check_preview(world, template):
@@ -91,6 +102,7 @@ def check_preview(world, template):
     )
     assert ran.exit_code == 0 and "Only: settings.json" in ran.text, ran.output
     assert (claude_dir() / "settings.json").read_text() == before
+    assert not config_file().exists()
 
 
 def check_restore(world, template):
@@ -100,6 +112,7 @@ def check_restore(world, template):
     ran = world.run_skill_command(fill(template, history=subfolder, N=2) + f' --key-file "{key_of_a}"')
     assert ran.exit_code == 0 and "Version 2 restored" in ran.text, ran.output
     assert json.loads((claude_dir() / "settings.json").read_text()) == {"value": "a-2"}
+    assert "not set up yet" in ran.text and not config_file().exists()
 
 
 def check_use(world, template):
@@ -123,6 +136,12 @@ def check_use(world, template):
 
 
 def check_use_default(world, template):
+    """From nothing it sets this computer up in the plugin's own folder; from
+    a chosen folder it goes back to that folder."""
+    world.use("new")
+    ran = world.run_skill_command(template)
+    assert ran.exit_code == 0 and "History folder set" in ran.text, ran.output
+    assert "Automatic saving is on." in ran.text and config_file().is_file()
     situations.computer_a_on_drive(world)
     ran = world.run_skill_command(template)
     assert ran.exit_code == 0 and "Back to the default history folder" in ran.text, ran.output
@@ -199,7 +218,7 @@ def test_every_json_key_the_skill_names_is_in_the_real_output(world):
 
 
 def test_the_setup_values_the_skill_names_are_the_ones_in_the_code():
-    assert SKILL.setup_values() == {SETUP_DEFAULT, SETUP_FOLDER, SETUP_BACKEND}
+    assert SKILL.setup_values() == {SETUP_NONE, SETUP_DEFAULT, SETUP_FOLDER, SETUP_BACKEND}
 
 
 def test_a_missing_key_file_is_put_back_with_the_folder_in_history_folder(world):

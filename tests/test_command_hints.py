@@ -15,7 +15,6 @@ from claude_cfg.cli.autosave_commands import autosave_state_text, autosave_summa
 from claude_cfg.cli.mcp_prompts import print_mcp_sync_state
 from claude_cfg.cli.status_output import next_step_text
 from claude_cfg.command_wording import wording_for
-from claude_cfg.default_history import load_or_create_config
 from claude_cfg.paths import claude_dir
 from claude_cfg.passphrase import mismatch_message, unavailable_message
 from claude_cfg.program_name import PROGRAM_NAME_ENV, command_hint, shell_command_hint
@@ -23,6 +22,7 @@ from claude_cfg.session_hook_lines import autosave_line
 from claude_cfg.snapshot_selection import no_snapshots_message
 from claude_cfg.sync_status import SuggestedAction
 from claude_cfg.undo_manager import files_only_undo_text
+from tests.setup_helpers import set_up_default_history
 from tests.sync_helpers import write_files
 
 runner = CliRunner()
@@ -44,7 +44,7 @@ def plugin_name(monkeypatch):
 @pytest.fixture
 def local_history(isolated_home):
     write_files(claude_dir(), {"settings.json": '{"a": 1}', "CLAUDE.md": "# rules"})
-    return load_or_create_config()
+    return set_up_default_history()
 
 
 def invoke(*args, expected_exit=0):
@@ -212,6 +212,7 @@ def test_untracked_defaults_hint_under_each_name(monkeypatch, backend_from_init,
 
 
 def test_terminal_only_commands_under_each_name(monkeypatch):
+    set_up_default_history()
     assert mismatch_message().endswith("run `claude-cfg config encrypt` to set it again.")
     assert unavailable_message().endswith(
         "`claude-cfg config encrypt`, or run the command in a terminal."
@@ -231,6 +232,22 @@ def test_terminal_only_commands_under_each_name(monkeypatch):
         "and the MCP servers later (it runs `config-history undo --files-only`)."
     )
     assert no_snapshots_message() == "No versions saved yet. Ask Claude to save a version first."
+
+
+def test_no_passphrase_before_setup_names_what_works_before_setup(monkeypatch):
+    """``config encrypt`` is refused before setup, so the message names
+    ``--key-file``, which the commands that read a history then take."""
+    assert unavailable_message() == (
+        "This snapshot is encrypted and no passphrase is available. Set the "
+        "CLAUDE_CFG_PASSPHRASE environment variable, give a copy of its key file with "
+        "--key-file, or run the command in a terminal."
+    )
+    monkeypatch.setenv(PROGRAM_NAME_ENV, "config-history")
+    assert unavailable_message() == (
+        "This snapshot is encrypted and no passphrase is available. Set the "
+        "CLAUDE_CFG_PASSPHRASE environment variable, or ask Claude to use a copy of its key "
+        "file (it adds `--key-file <copy>` to the command)."
+    )
 
 
 def test_skipped_autosave_without_passphrase_under_each_name(monkeypatch):

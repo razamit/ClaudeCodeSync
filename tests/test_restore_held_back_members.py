@@ -21,11 +21,11 @@ from claude_cfg import config as cfg_mod
 from claude_cfg import core
 from claude_cfg.autosave_setup import detect_local_changes
 from claude_cfg.cli import app, output
-from claude_cfg.default_history import load_or_create_config
 from claude_cfg.paths import claude_dir, history_dir
 from claude_cfg.providers.local import LocalProvider
 from claude_cfg.restore_member_policy import NOT_TRACKED_REASON
 from tests.memory_provider import MemoryProvider
+from tests.setup_helpers import set_up_default_history
 from tests.sync_helpers import (
     push_from_other_machine,
     store_raw_zip,
@@ -173,7 +173,7 @@ def test_restore_from_another_history_holds_back_the_same_members(isolated_home,
 
 def test_the_same_version_in_this_computers_own_history_is_held_back_too(isolated_home, tmp_path):
     """The control: the normal restore path already held these back."""
-    load_or_create_config()
+    set_up_default_history()
     source = tmp_path / "other-claude"
     write_files(source, {"settings.json": '{"other": 1}', "history.jsonl": "OTHER COMPUTER PROMPTS"})
     provider = LocalProvider({"local": {"path": str(history_dir())}})

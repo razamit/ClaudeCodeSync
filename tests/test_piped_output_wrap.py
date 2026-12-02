@@ -9,8 +9,8 @@ from typer.testing import CliRunner
 
 from claude_cfg.cli import app, output
 from claude_cfg.cli.output import PipeFriendlyConsole
-from claude_cfg.default_history import load_or_create_config
 from claude_cfg.paths import claude_dir
+from tests.setup_helpers import set_up_default_history
 from tests.sync_helpers import write_files
 
 LONG_PATH = (
@@ -34,7 +34,7 @@ def invoke(*args):
 @pytest.fixture
 def saved_long_path(isolated_home):
     write_files(claude_dir(), {"CLAUDE.md": "# one", LONG_PATH: "one"})
-    load_or_create_config()
+    set_up_default_history()
     invoke("save", "first")
     write_files(claude_dir(), {LONG_PATH: "two"})
 

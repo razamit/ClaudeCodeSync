@@ -10,6 +10,7 @@ from claude_cfg.config import (
     is_autosave_enabled,
     is_encryption_enabled,
 )
+from claude_cfg.earlier_history import EarlierVersions
 from claude_cfg.history_folder import folder_problem, history_folder_settings, local_history_path
 from claude_cfg.providers.read_only_local import ReadOnlyLocalProvider
 from claude_cfg.snapshot_index import SnapshotIndexManager
@@ -17,12 +18,14 @@ from claude_cfg.snapshot_index import SnapshotIndexManager
 SETUP_DEFAULT = "default"
 SETUP_FOLDER = "folder"
 SETUP_BACKEND = "backend"
+# No config yet: nothing is saved until the user sets the tool up (decision row 34).
+SETUP_NONE = "none"
 
 
 @dataclass(frozen=True)
 class FolderStatus:
     setup: str
-    storage: str
+    storage: Optional[str]
     history_path: Optional[Path]
     history_folder: Optional[Path]
     computer_id: Optional[str]
@@ -93,4 +96,27 @@ def read_folder_status(
         problem=problem,
         autosave_on=is_autosave_enabled(cfg),
         copied_from_another_computer=copied_from_another_computer,
+    )
+
+
+def not_set_up_status(computer_id: Optional[str], earlier: Optional[EarlierVersions] = None) -> FolderStatus:
+    """The status before setup: nothing saved, no automatic saving, no
+    encryption and no key file, since there is no setup to describe.
+    ``computer_id`` is this computer's saved id, if any. ``earlier`` is the
+    versions an earlier setup left in the tool's own history folder, which
+    ``history_path`` and ``versions`` report; setup starts a new history and
+    keeps them (decision row 37). ``versions`` is None when that folder is
+    there but cannot be read, so their number is not known (decision row 38)."""
+    return FolderStatus(
+        setup=SETUP_NONE,
+        storage=None,
+        history_path=earlier.path if earlier else None,
+        history_folder=None,
+        computer_id=computer_id,
+        encrypted=False,
+        key_file=None,
+        key_file_present=False,
+        versions=earlier.count if earlier else 0,
+        problem=None,
+        autosave_on=False,
     )

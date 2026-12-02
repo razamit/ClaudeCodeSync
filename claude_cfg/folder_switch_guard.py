@@ -187,5 +187,7 @@ class SwitchCleanup:
     def _config_may_be_written(self) -> bool:
         try:
             return self._load_config() == self._config_to_write
+        except FileNotFoundError:
+            return False  # the config is written in one step, so none means not written
         except Exception:  # noqa: BLE001 - unsure means keep everything
             return True

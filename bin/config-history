@@ -22,7 +22,7 @@ carriage_return=$(printf '\r')
 venv_python="${venv_python%"$carriage_return"}"
 
 if [ -z "$venv_python" ] || [ ! -f "$venv_python" ]; then
-    echo "config-history is still setting up or was not set up. Start a new Claude Code session, then try again." >&2
+    echo "config-history has not finished installing. Start a new Claude Code session and try again." >&2
     exit 1
 fi
 

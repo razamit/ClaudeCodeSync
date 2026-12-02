@@ -18,4 +18,8 @@ Run `config-history undo --earlier` only when the user asks in so many words to 
 
 Claude Code's permission prompt for that command is a second check, never a replacement for this confirmation.
 
+Undo also works before config-history is set up, so a restore from a folder on a new computer can be undone.
+
+If a command prints "config-history has not finished installing", the plugin has not finished installing on this computer. Tell the user that, and that they can start a new Claude Code session and try again. Run nothing else.
+
 Show the output to the user as it is, without adding commentary. If an undo succeeded, tell the user to restart Claude Code so the settings load. If a command fails, show its output and stop. Run no other commands.

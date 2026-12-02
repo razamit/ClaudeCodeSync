@@ -175,7 +175,10 @@ class PluginInstaller:
         return [self._paths.environment_python(environment), "-I", "-m", "claude_cfg", "--version"]
 
     def _save_first_version(self, environment: str) -> str:
-        """Run the start hook once so the first version is saved right away.
+        """Run the start hook once in the new environment. Once the user has
+        set the tool up, that saves the first version right away; before
+        setup it saves nothing and writes no config (decision row 34), and
+        the run still shows that the environment can run the hook.
         Returns FIRST_SAVE_PASSED, FIRST_SAVE_INTERRUPTED or FIRST_SAVE_FAILED.
 
         The tool promises exit code 0 here, so another code (not a timeout

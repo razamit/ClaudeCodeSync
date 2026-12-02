@@ -15,7 +15,17 @@ from claude_cfg.folder_switch_guard import SWITCH_BUSY_MESSAGE
 from claude_cfg.history_copy import HistoryCopyManager
 from claude_cfg.paths import autosave_lock_file, claude_dir, computer_id_file, config_file, history_dir
 from tests.folder_helpers import save_versions
+from tests.setup_helpers import set_up_default_history
 from tests.sync_helpers import read_tree, write_files
+
+
+@pytest.fixture(autouse=True)
+def set_up_default_history_here(isolated_home):
+    """Every test here starts on a computer set up with the default local
+    history, as ``folder use-default`` leaves it: nothing is saved before
+    setup (decision row 34)."""
+    set_up_default_history()
+
 
 runner = CliRunner()
 

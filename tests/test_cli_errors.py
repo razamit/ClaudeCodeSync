@@ -46,10 +46,11 @@ def test_unexpected_error_is_one_line_with_its_type(saved_config, monkeypatch):
     assert not isinstance(result.exception, RuntimeError)
 
 
-def test_commands_without_their_own_handler_are_covered_too(isolated_home):
+def test_commands_without_their_own_handler_are_covered_too(saved_config, monkeypatch):
+    monkeypatch.setattr(cfg_mod, "set_value", _explode)
     result = runner.invoke(app, ["config", "set", "storage", "local"])
     assert result.exit_code == 1
-    assert "FileNotFoundError: Config not found" in result.output
+    assert "RuntimeError: backend said no (1)" in result.output
     assert "Traceback" not in result.output
 
 

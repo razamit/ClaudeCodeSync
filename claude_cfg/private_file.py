@@ -30,6 +30,16 @@ def make_private_dirs(path: Path) -> None:
         os.chmod(folder, PRIVATE_DIR_MODE)
 
 
+def make_private_folder(path: Path) -> None:
+    """:func:`make_private_dirs`, then ``path`` itself made owner-only (0700)
+    also when it existed already, as far as the file system allows."""
+    make_private_dirs(path)
+    try:
+        os.chmod(path, PRIVATE_DIR_MODE)
+    except OSError:
+        pass
+
+
 def write_private_bytes(path: Path, content: bytes) -> None:
     """Write ``content`` owner-only (0600) from the start, then move it into
     place in one step.

@@ -1,5 +1,5 @@
 {
-  "description": "Saves a version of your Claude Code config when a session starts and ends.",
+  "description": "Once you set it up, saves a version of your Claude Code config when a session starts and ends.",
   "hooks": {
     "SessionStart": [
       {

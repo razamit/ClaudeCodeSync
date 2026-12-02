@@ -18,6 +18,7 @@ from typing import Optional
 
 from claude_cfg.config import is_automatic_default
 from claude_cfg.config import load as load_config
+from claude_cfg.default_history import build_default_config
 from claude_cfg.program_name import (
     PLUGIN_PROGRAM_NAME,
     RESTORE_SLASH_COMMAND,
@@ -108,9 +109,13 @@ def wording_for(cfg: Optional[dict]) -> CommandWording:
 
 
 def wording_for_saved_config() -> CommandWording:
-    """:func:`wording_for` the saved config, or the program name alone without one."""
+    """:func:`wording_for` the saved config. Before setup (no config yet), the
+    words of the local history, the same words a restore from a folder uses
+    then (decision row 34). With an unreadable config, the program name alone."""
     try:
         cfg = load_config()
+    except FileNotFoundError:
+        cfg = build_default_config()
     except (OSError, ValueError):
         cfg = None
     return wording_for(cfg if isinstance(cfg, dict) else None)

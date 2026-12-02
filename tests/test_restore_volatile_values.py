@@ -11,7 +11,6 @@ from claude_cfg import snapshot as snap
 from claude_cfg.backup_manager import BackupManager
 from claude_cfg.cli import app, output
 from claude_cfg.content_transform import PathTokenTransform
-from claude_cfg.default_history import load_or_create_config
 from claude_cfg.paths import backups_dir, claude_dir
 from claude_cfg.providers import get_provider
 from claude_cfg.restore_plan import RestorePlanner
@@ -22,6 +21,7 @@ from claude_cfg.volatile_values import (
     marketplaces_without_timestamps,
     same_apart_from_volatile_values,
 )
+from tests.setup_helpers import set_up_default_history
 from tests.sync_helpers import write_files
 
 runner = CliRunner()
@@ -60,7 +60,7 @@ def two_versions(isolated_home):
     """Version 1 and 2 differ in CLAUDE.md. Since version 2 Claude Code has
     refreshed the marketplace again, so only its ``lastUpdated`` differs."""
     write_files(claude_dir(), {"CLAUDE.md": "# one", MARKETPLACES: marketplaces_text("2026-11-01")})
-    load_or_create_config()
+    set_up_default_history()
     invoke("save", "first")
     write_files(claude_dir(), {"CLAUDE.md": "# two", MARKETPLACES: marketplaces_text("2026-11-28")})
     invoke("save", "second")
@@ -76,7 +76,7 @@ def invoke(*args, expected_exit=0):
 
 
 def stored_marketplaces(point: int) -> bytes:
-    cfg = load_or_create_config()
+    cfg = set_up_default_history()
     prepared = core.prepare_pull(point, cfg, get_provider(cfg))
     return prepared.contents.stored_files[MARKETPLACES]
 
