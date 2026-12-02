@@ -22,12 +22,13 @@ Notes for whoever cuts a release:
   version differ, so the three carriers move together.
 - `scripts/plugin-constraints.txt` pins the versions the plugin installs and is
   reviewed with each release.
-- The carriers already read 0.3.0 and nothing has been cut: `CHANGELOG.md` holds
-  that work under `## [Unreleased]`.
+- 0.3.0 was cut on 2026-12-02 with no carrier edit: all three had read 0.3.0
+  since the work began. The next cut moves them.
 
 ## Index, newest first
 
 | Version | Date | Build | Tag → commit | Shipped | Post |
 |---|---|---|---|---|---|
+| 0.3.0 | 2026-12-02 | none | v0.3.0 → pending | pending | docs/posts/2026-12-02_x_config-history-plugin.md (draft) |
 | 0.2.0 | 2026-06-09 | none | v0.2.0 → 18e1acf | not checked | |
 | 0.1.0 | 2026-05-07 | none | v0.1.0 → e382a17 | not checked | |

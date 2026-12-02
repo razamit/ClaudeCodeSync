@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-This section will be released as 0.3.0.
+## [0.3.0] - 2026-12-02
 
 ### Added
 - The `config-history` Claude Code plugin (version 0.3.0). Install it with
@@ -528,6 +528,7 @@ This section will be released as 0.3.0.
 - `extract_zip` rejects archive entries that escape the destination directory (zip slip).
 - `_expand_referenced_files` rejects `~/.claude/<path>` references that resolve outside `~/.claude/`.
 
-[Unreleased]: https://github.com/razamit/config-history/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/razamit/config-history/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/razamit/config-history/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/razamit/config-history/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/razamit/config-history/releases/tag/v0.1.0
