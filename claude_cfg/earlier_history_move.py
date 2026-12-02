@@ -9,6 +9,10 @@ left in that folder after any setup and the old history stays whole, still
 readable with ``--from``. Nothing inside it is opened, so no key, passphrase or damaged
 file can block the setup.
 
+Some systems (macOS on Intel, for one) refuse to rename a folder its owner
+may not write to, such as one at mode 000. Then :func:`rename_folder` gives
+the owner access to that folder alone, renames it, and puts its mode back.
+
 If the rename fails, the setup is refused and nothing is changed. If the
 setup fails after the rename, :func:`moved_aside_for_setup` puts the folder
 back, after the switch has removed what it made. It is not put back once a
@@ -17,6 +21,7 @@ the earlier versions are.
 """
 
 import os
+import stat
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -31,6 +36,54 @@ EARLIER_FOLDER_PREFIX = "-earlier-"
 
 def _rename(source: Path, destination: Path) -> None:
     os.rename(source, destination)
+
+
+def _owner_mode_for_retry(folder: Path) -> Optional[int]:
+    """The folder's own mode when a retry with owner access could help: a
+    real folder, not a symlink, that its owner may not write to. None
+    otherwise, and always on Windows, where a mode is only read-only."""
+    if os.name != "posix":
+        return None
+    try:
+        status = os.lstat(folder)
+    except OSError:
+        return None
+    if not stat.S_ISDIR(status.st_mode) or status.st_mode & stat.S_IWUSR:
+        return None
+    return stat.S_IMODE(status.st_mode)
+
+
+def rename_folder(rename: Callable[[Path, Path], None], source: Path, destination: Path) -> None:
+    """Rename ``source`` to ``destination``. When that is refused for a
+    folder its owner may not write to, give the owner access to the folder
+    itself (nothing inside it), try once more and put the mode back on
+    wherever the folder ends up. A refused chmod or a second refusal raises
+    the first error, with the mode as it was."""
+    try:
+        rename(source, destination)
+        return
+    except PermissionError as refused:
+        mode = _owner_mode_for_retry(source)
+        if mode is None:
+            raise
+        first_error = refused
+    try:
+        os.chmod(source, mode | stat.S_IRWXU)
+    except OSError:
+        raise first_error from None
+    try:
+        rename(source, destination)
+    except OSError:
+        _put_mode_back(source, mode)
+        raise first_error from None
+    _put_mode_back(destination, mode)
+
+
+def _put_mode_back(folder: Path, mode: int) -> None:
+    try:
+        os.chmod(folder, mode)
+    except OSError:
+        pass  # the owner can still set it; the folder itself is whole
 
 
 def cannot_move_message(folder: Path, error: OSError) -> str:
@@ -78,7 +131,7 @@ class EarlierHistoryMove:
             return None
         destination = self.free_name()
         try:
-            self._rename(self._folder, destination)
+            rename_folder(self._rename, self._folder, destination)
         except OSError as error:
             raise HistoryFolderError(cannot_move_message(self._folder, error)) from None
         return EarlierVersions(destination, found.count)
@@ -92,7 +145,7 @@ class EarlierHistoryMove:
         try:
             if self._folder.is_dir():
                 self._folder.rmdir()  # only an empty folder the setup made
-            self._rename(moved.path, self._folder)
+            rename_folder(self._rename, moved.path, self._folder)
         except OSError:
             return False
         return True
