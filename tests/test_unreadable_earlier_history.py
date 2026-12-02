@@ -238,7 +238,17 @@ def _locked_history(tmp_path: Path) -> Path:
 def test_a_rename_the_system_allows_changes_no_mode(tmp_path, chmod_calls):
     folder = _locked_history(tmp_path)
     chmod_calls.clear()
-    moved = EarlierHistoryMove(folder, lambda: False).move_aside()
+
+    def allowed(source, destination):
+        """A system that renames a folder at mode 000, on any platform: the
+        chmods here are the test's own and are taken out of the record."""
+        own_calls_start = len(chmod_calls)
+        os.chmod(source, 0o700)
+        os.rename(source, destination)
+        os.chmod(destination, 0)
+        del chmod_calls[own_calls_start:]
+
+    moved = EarlierHistoryMove(folder, lambda: False, rename=allowed).move_aside()
     try:
         assert chmod_calls == [] and not folder.exists()
         assert moved is not None and _mode(moved.path) == 0
