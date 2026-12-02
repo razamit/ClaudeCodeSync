@@ -3,7 +3,12 @@
 Platform: X. Draft, single long post.
 Source: CHANGELOG.md 0.3.0; README.md; HISTORY-FOLDER.md; docs/DECISIONS.md row 34 (setup comes first).
 Variants: none. Assets: none.
-Privacy gate: failed 2026-12-02: check 4. The plugin is not on origin/main yet (PR 8 is open, origin/main holds no .claude-plugin/ or skills/), and 0.3.0 is not tagged, so the install commands in the post do not work for a reader today. Setup coming first (decision row 34) is built and reviewed in the working tree but not committed, so the README at the linked repository still says there is no setup step. Checks 1, 2, 3, 5 and 6 pass: every claim was read against README.md and HISTORY-FOLDER.md in the working tree after the last fix round.
+Privacy gate: passed 2026-12-02 (at draft; runs again when posted).
+- Check 4, nothing unannounced: PR 8 is merged into main (012a862), 0.3.0 is tagged (v0.3.0 on 12bd81d), on PyPI and has a GitHub release.
+- The install commands work from main: `claude plugin marketplace add razamit/config-history` and `claude plugin install config-history@config-history`, run in an empty scratch config folder, cloned the repository and installed plugin version 0.3.0.
+- The README at the linked repository (origin/main) says setup comes first: "Then set it up" and "Nothing is saved until you set it up".
+- Checks 1, 2, 3, 5 and 6: passed in the earlier gate, every claim read against README.md and HISTORY-FOLDER.md; the body has not changed since.
+Earlier: failed 2026-12-02 on check 4, before PR 8 was merged and 0.3.0 was tagged.
 
 ---
 
